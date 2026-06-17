@@ -6,8 +6,19 @@ import (
 
 	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
+	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
+
+	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
+	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
 	"github.com/adely-rya/oram/storage"
 )
+
+var DefaultPositonMapOption = pathoram.OptionCTPositionMap
+
+type DefaultPositonMap = *ct_positonmap.PositionMap
+
+// var DefaultPositonMapOption = pathoram.OptionNDAPositionMap
+// type DefaultPositonMap = *nda_positonmap.PositionMap
 
 func TestReadMissing(t *testing.T) {
 	client := newClient[int](t)
@@ -64,16 +75,16 @@ func TestZeroValue(t *testing.T) {
 	assertRead(t, client, 7, 0)
 }
 
-func newClient[T any](t *testing.T) *pathoram.ORAMClient[T] {
+func newClient[T any](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](8)
 	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize)
+	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize, DefaultPositonMapOption)
 }
 
-func mustWrite[T any](t *testing.T, client *pathoram.ORAMClient[T], value T, index uint64) {
+func mustWrite[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
 	t.Helper()
 
 	if err := client.Write(value, index); err != nil {
@@ -81,7 +92,7 @@ func mustWrite[T any](t *testing.T, client *pathoram.ORAMClient[T], value T, ind
 	}
 }
 
-func mustRead[T any](t *testing.T, client *pathoram.ORAMClient[T], index uint64) T {
+func mustRead[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64) T {
 	t.Helper()
 
 	got, err := client.Read(index)
@@ -92,7 +103,7 @@ func mustRead[T any](t *testing.T, client *pathoram.ORAMClient[T], index uint64)
 	return got
 }
 
-func assertRead[T comparable](t *testing.T, client *pathoram.ORAMClient[T], index uint64, want T) {
+func assertRead[T comparable, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64, want T) {
 	t.Helper()
 
 	got := mustRead(t, client, index)
