@@ -60,13 +60,13 @@ func BenchmarkWrite(b *testing.B) {
 	}
 }
 
-func newBenchClient[T any](b *testing.B, leaves uint64) *pathoram.ORAMClient[T] {
+func newBenchClient[T any](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](leaves)
 	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize)
+	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize, DefaultPositonMapOption)
 }
 
 func leafCounts() []uint64 {
@@ -87,7 +87,7 @@ func blockCount(leaves uint64) int {
 
 func seedBlocks(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData],
+	client *pathoram.ORAMClient[core.BasicData, DefaultPositonMap],
 	n int,
 ) {
 	b.Helper()
@@ -101,7 +101,7 @@ func seedBlocks(
 
 func assertReadBench(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData],
+	client *pathoram.ORAMClient[core.BasicData, DefaultPositonMap],
 	index uint64,
 	want core.BasicData,
 ) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/adely-rya/oram/io"
+	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
 )
 
@@ -17,30 +18,34 @@ type Block[T any] struct {
 
 type Bucket[T any] []Block[T]
 
-type ORAMClient[T any] struct {
+type ORAMClient[T any, P positionmap.PositionMap] struct {
 	Stash            Stash[T]
-	PositionMap      PositionMap
+	PositionMap      P
 	TreeORAMClientIO io.TreeORAMClientIO[Bucket[T]]
 	BucketSize       int
 }
 
-func NewORAMClient[T any](
+func NewORAMClient[T any, P positionmap.PositionMap](
 	clientIO io.TreeORAMClientIO[Bucket[T]],
 	bucketSize int,
-) *ORAMClient[T] {
+	option OptionPositionMap[P],
+) *ORAMClient[T, P] {
 	if bucketSize <= 0 {
 		bucketSize = DefaultBucketSize
 	}
 
-	return &ORAMClient[T]{
-		Stash:            NewStash[T](),
-		PositionMap:      NewPositionMap(),
+	n := clientIO.LeafCount()
+	positionMap := option(n)
+
+	return &ORAMClient[T, P]{
+		Stash:            NewStash[T](n),
+		PositionMap:      positionMap,
 		TreeORAMClientIO: clientIO,
 		BucketSize:       bucketSize,
 	}
 }
 
-func (oram *ORAMClient[T]) Read(index uint64) (T, error) {
+func (oram *ORAMClient[T, P]) Read(index uint64) (T, error) {
 	value, ok, err := oram.Access(index, nil)
 	if err != nil {
 		var zero T
@@ -54,12 +59,12 @@ func (oram *ORAMClient[T]) Read(index uint64) (T, error) {
 	return value, nil
 }
 
-func (oram *ORAMClient[T]) Write(value T, index uint64) error {
+func (oram *ORAMClient[T, P]) Write(value T, index uint64) error {
 	_, _, err := oram.Access(index, &value)
 	return err
 }
 
-func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, bool, error) {
+func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, bool, error) {
 	var zero T
 	leafCount := oram.TreeORAMClientIO.LeafCount()
 
@@ -78,7 +83,7 @@ func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, bool, error) 
 	if err != nil {
 		return zero, false, err
 	}
-	oram.Stash.AddPath(path)
+	oram.Stash.AddPath(path, oram.BucketSize)
 
 	nextLeaf, err := utils.RandUint64(leafCount)
 	if err != nil {
@@ -97,7 +102,7 @@ func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, bool, error) 
 		})
 	}
 
-	writePath := oram.Stash.EvictToPath(leaf, len(path), oram.BucketSize, &oram.PositionMap)
+	writePath := oram.Stash.EvictToPath(leaf, len(path), oram.BucketSize, oram.PositionMap)
 	if err := oram.TreeORAMClientIO.Write(writePath, leaf); err != nil {
 		return zero, false, err
 	}
