@@ -108,32 +108,37 @@ func (stash *Stash[T]) EvictToPath(
 	}
 
 	for depth := pathLen - 1; depth >= 0; depth-- {
-		for slot := 0; slot < bucketSize; slot++ {
-			var picked Block[T]
-			found := 0
+		used := make([]int, bucketSize)
 
-			for i := 0; i < len(stash.blocks); i++ {
-				cur := stash.blocks[i]
+		for i := 0; i < len(stash.blocks); i++ {
+			cur := stash.blocks[i]
 
-				onPath := utils.CtBool(positionMap.OnPath(
-					cur.ID,
-					leaf,
-					depth,
-					pathLen,
-				))
+			onPath := utils.CtBool(positionMap.OnPath(
+				cur.ID,
+				leaf,
+				depth,
+				pathLen,
+			))
 
-				take := utils.CtBool(cur.Valid) &
-					onPath &
-					utils.CtNot(found)
+			eligible := utils.CtBool(cur.Valid) & onPath
+			placed := 0
 
-				picked = CtSelectBlock(take, picked, cur)
-				cur.Valid = utils.CtSelectBool(take, cur.Valid, false)
+			for slot := 0; slot < bucketSize; slot++ {
+				free := utils.CtNot(used[slot])
+				take := eligible & utils.CtNot(placed) & free
 
-				stash.blocks[i] = cur
-				found |= take
+				path[depth][slot] = CtSelectBlock(
+					take,
+					path[depth][slot],
+					cur,
+				)
+
+				used[slot] |= take
+				placed |= take
 			}
 
-			path[depth][slot] = picked
+			cur.Valid = utils.CtSelectBool(placed, cur.Valid, false)
+			stash.blocks[i] = cur
 		}
 	}
 
