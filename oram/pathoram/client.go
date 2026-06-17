@@ -2,13 +2,15 @@ package pathoram
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/adely-rya/oram/io"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
 )
 
-const DefaultBucketSize = 4
+const SECURITY_BITS = 128
+const BUCKET_SIZE = 4
 
 type Block[T any] struct {
 	ID    uint64
@@ -31,14 +33,19 @@ func NewORAMClient[T any, P positionmap.PositionMap](
 	option OptionPositionMap[P],
 ) *ORAMClient[T, P] {
 	if bucketSize <= 0 {
-		bucketSize = DefaultBucketSize
+		bucketSize = BUCKET_SIZE
 	}
 
 	n := clientIO.LeafCount()
 	positionMap := option(n)
 
+	stashSize := uint64(math.Ceil(
+		(float64(SECURITY_BITS) + math.Log2(14.0)) /
+			(-math.Log2(0.6002)),
+	))
+
 	return &ORAMClient[T, P]{
-		Stash:            NewStash[T](n),
+		Stash:            NewStash[T](stashSize),
 		PositionMap:      positionMap,
 		TreeORAMClientIO: clientIO,
 		BucketSize:       bucketSize,

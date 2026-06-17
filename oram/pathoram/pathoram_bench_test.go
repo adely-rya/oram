@@ -66,7 +66,7 @@ func newBenchClient[T any](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](leaves)
 	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize, DefaultPositonMapOption)
+	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
 func leafCounts() []uint64 {

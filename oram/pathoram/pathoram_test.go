@@ -81,7 +81,7 @@ func newClient[T any](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](8)
 	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.DefaultBucketSize, DefaultPositonMapOption)
+	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
 func mustWrite[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {

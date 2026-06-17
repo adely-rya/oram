@@ -12,7 +12,7 @@ func main() {
 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[core.BasicData]](leafCount)
 	interf := direct.NewDirectTreeORAM(store)
-	client := pathoram.NewORAMClient(interf, pathoram.DefaultBucketSize, pathoram.OptionNDAPositionMap)
+	client := pathoram.NewORAMClient(interf, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
 
 	var data core.BasicData
 	data[0] = 10
