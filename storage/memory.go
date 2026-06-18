@@ -1,40 +1,36 @@
 package storage
 
-import (
-	"github.com/adely-rya/oram/utils"
-)
+import "fmt"
 
-type MemoryTreeStorage[T any] struct {
-	tree *utils.Tree[T, uint8]
+type MemoryStorage[T any] struct {
+	values []T
 }
 
-func NewMemoryTreeStorage[T any](leafCount uint64) *MemoryTreeStorage[T] {
-	return &MemoryTreeStorage[T]{
-		tree: utils.NewTree[T, uint8](leafCount),
+func NewMemoryStorage[T any](size uint64) *MemoryStorage[T] {
+	return &MemoryStorage[T]{
+		values: make([]T, size),
 	}
 }
 
-func (storage *MemoryTreeStorage[T]) Size() uint64 {
-	return storage.tree.Size()
+func (storage *MemoryStorage[T]) Size() uint64 {
+	return uint64(len(storage.values))
 }
 
-func (storage *MemoryTreeStorage[T]) Read(index uint64) (T, error) {
+func (storage *MemoryStorage[T]) Read(index uint64) (T, error) {
 	var zero T
 
-	node, err := storage.tree.Read(index)
-	if err != nil {
-		return zero, err
+	if index >= uint64(len(storage.values)) {
+		return zero, fmt.Errorf("storage index out of range: index=%d, size=%d", index, len(storage.values))
 	}
 
-	return node.Value, nil
+	return storage.values[index], nil
 }
 
-func (storage *MemoryTreeStorage[T]) Write(value T, index uint64) error {
-	node, err := storage.tree.Read(index)
-	if err != nil {
-		return err
+func (storage *MemoryStorage[T]) Write(value T, index uint64) error {
+	if index >= uint64(len(storage.values)) {
+		return fmt.Errorf("storage index out of range: index=%d, size=%d", index, len(storage.values))
 	}
 
-	node.Value = value
-	return storage.tree.Write(node, index)
+	storage.values[index] = value
+	return nil
 }

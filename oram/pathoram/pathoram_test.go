@@ -81,7 +81,10 @@ func TestZeroValue(t *testing.T) {
 func newClient[T core.CTData](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
-	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](8)
+	store := storage.NewTree(
+		8,
+		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[T], uint8]],
+	)
 	treeIO := direct.NewDirectTreeORAM(store)
 
 	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
@@ -116,4 +119,13 @@ func assertRead[T interface {
 	if got != want {
 		t.Fatalf("read index=%d: got=%v want=%v", index, got, want)
 	}
+}
+
+func basicData(seed byte) core.BasicData {
+	var value core.BasicData
+	for i := range value {
+		value[i] = seed + byte(i)
+	}
+
+	return value
 }
