@@ -107,14 +107,23 @@ func (stash *Stash[T]) EvictToPath(
 	bucketSize int,
 	positionMap positionmap.PositionMap,
 ) []Bucket[T] {
-	path := newPath[T](pathLen, bucketSize)
+	path := make([]Bucket[T], pathLen)
+	blocks := make([]Block[T], pathLen*bucketSize)
 	used := make([]int, bucketSize)
+
+	for depth := 0; depth < pathLen; depth++ {
+		start := depth * bucketSize
+		path[depth] = blocks[start : start+bucketSize]
+	}
 
 	for i := 0; i < len(stash.blocks); i++ {
 		stash.leaves[i], stash.found[i] = positionMap.Get(stash.blocks[i].ID)
 	}
 
 	for depth := pathLen - 1; depth >= 0; depth-- {
+		shift := uint(pathLen - 1 - depth)
+		isRoot := utils.CtEqUint64(uint64(depth), 0)
+
 		for slot := 0; slot < bucketSize; slot++ {
 			used[slot] = 0
 		}
@@ -122,13 +131,9 @@ func (stash *Stash[T]) EvictToPath(
 		for i := 0; i < len(stash.blocks); i++ {
 			current := stash.blocks[i]
 
-			onPath := leafOnPath(
-				stash.leaves[i],
-				stash.found[i],
-				leaf,
-				depth,
-				pathLen,
-			)
+			blockLeaf := stash.leaves[i]
+			prefixMatch := utils.CtEqUint64(blockLeaf>>shift, leaf>>shift)
+			onPath := stash.found[i] & (isRoot | (utils.CtNot(isRoot) & prefixMatch))
 
 			eligible := current.Valid & onPath
 			placed := 0
@@ -149,26 +154,4 @@ func (stash *Stash[T]) EvictToPath(
 	}
 
 	return path
-}
-
-func newPath[T core.CTData](pathLen int, bucketSize int) []Bucket[T] {
-	path := make([]Bucket[T], pathLen)
-	blocks := make([]Block[T], pathLen*bucketSize)
-
-	for depth := 0; depth < pathLen; depth++ {
-		start := depth * bucketSize
-		path[depth] = blocks[start : start+bucketSize]
-	}
-
-	return path
-}
-
-func leafOnPath(blockLeaf uint64, found int, pathLeaf uint64, depth int, pathLen int) int {
-	height := pathLen - 1
-	shift := uint(height - depth)
-
-	prefixMatch := utils.CtEqUint64(blockLeaf>>shift, pathLeaf>>shift)
-	isRoot := utils.CtEqUint64(uint64(depth), 0)
-
-	return found & (isRoot | (utils.CtNot(isRoot) & prefixMatch))
 }

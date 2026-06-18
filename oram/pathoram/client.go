@@ -39,26 +39,21 @@ func (block Block[T]) Select(candidate Block[T], condition int) Block[T] {
 func selectData[T core.CTData](oldValue T, newValue T, condition int) T {
 	if oldData, ok := any(oldValue).(core.BasicData); ok {
 		newData := any(newValue).(core.BasicData)
-		selected := selectBasicData(oldData, newData, condition)
-		return any(selected).(T)
+		var out core.BasicData
+		condition = subtle.ConstantTimeEq(int32(condition), 1)
+
+		for i := 0; i < core.BasicDataSize; i++ {
+			out[i] = uint8(subtle.ConstantTimeSelect(
+				condition,
+				int(newData[i]),
+				int(oldData[i]),
+			))
+		}
+
+		return any(out).(T)
 	}
 
 	return oldValue.Select(newValue, condition).(T)
-}
-
-func selectBasicData(oldValue core.BasicData, newValue core.BasicData, condition int) core.BasicData {
-	var out core.BasicData
-	condition = subtle.ConstantTimeEq(int32(condition), 1)
-
-	for i := 0; i < core.BasicDataSize; i++ {
-		out[i] = uint8(subtle.ConstantTimeSelect(
-			condition,
-			int(newValue[i]),
-			int(oldValue[i]),
-		))
-	}
-
-	return out
 }
 
 func randLeaf(leafCount uint64) (uint64, error) {
