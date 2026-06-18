@@ -10,13 +10,17 @@ func New() *PositionMap {
 	}
 }
 
-func (positionMap *PositionMap) Get(index uint64) (uint64, bool) {
+func (positionMap *PositionMap) Get(index uint64) (uint64, int) {
 	if positionMap.leaves == nil {
-		return 0, false
+		return 0, 0
 	}
 
 	leaf, ok := positionMap.leaves[index]
-	return leaf, ok
+	if ok {
+		return leaf, 1
+	}
+
+	return 0, 0
 }
 
 func (positionMap *PositionMap) Set(index uint64, leaf uint64) {
@@ -28,16 +32,20 @@ func (positionMap *PositionMap) OnPath(
 	pathLeaf uint64,
 	depth int,
 	pathLen int,
-) bool {
+) int {
 	blockLeaf, ok := positionMap.Get(blockID)
-	if !ok {
-		return false
+	if ok == 0 {
+		return 0
 	}
 	if depth == 0 {
-		return true
+		return 1
 	}
 
 	height := pathLen - 1
 	shift := uint(height - depth)
-	return blockLeaf>>shift == pathLeaf>>shift
+	if blockLeaf>>shift == pathLeaf>>shift {
+		return 1
+	}
+
+	return 0
 }

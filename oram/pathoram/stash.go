@@ -1,15 +1,18 @@
 package pathoram
 
 import (
+	"crypto/subtle"
+
+	"github.com/adely-rya/oram/core"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
 )
 
-type Stash[T any] struct {
+type Stash[T core.CTData] struct {
 	blocks []Block[T]
 }
 
-func NewStash[T any](maxBlocks uint64) Stash[T] {
+func NewStash[T core.CTData](maxBlocks uint64) Stash[T] {
 	if maxBlocks <= 0 {
 		panic("pathoram: maxBlocks must be positive")
 	}
@@ -23,52 +26,51 @@ func (stash *Stash[T]) Capacity() int {
 	return len(stash.blocks)
 }
 
-func (stash *Stash[T]) AddPath(path []Bucket[T], bucketSize int) bool {
-	ok := true
+func (stash *Stash[T]) AddPath(path []Bucket[T], bucketSize int) int {
+	ok := 1
 
 	for depth := 0; depth < len(path); depth++ {
 		if len(path[depth]) != bucketSize {
-			return false
+			return 0
 		}
 
 		for slot := 0; slot < bucketSize; slot++ {
-			ok = stash.Put(path[depth][slot]) && ok
+			ok = stash.Put(path[depth][slot]) & ok
 		}
 	}
 
 	return ok
 }
 
-func (stash *Stash[T]) Get(index uint64) (T, bool) {
+func (stash *Stash[T]) Get(index uint64) (T, int) {
 	var out T
 	found := 0
 
 	for i := 0; i < len(stash.blocks); i++ {
 		block := stash.blocks[i]
 
-		match := utils.CtBool(block.Valid) &
+		match := block.Valid &
 			utils.CtEqUint64(block.ID, index) &
 			utils.CtNot(found)
 
-		out = utils.CtSelectValue(match, out, block.Data)
+		out = out.Select(block.Data, match).(T)
 		found |= match
 	}
 
-	return out, found == 1
+	return out, found
 }
 
-func (stash *Stash[T]) Put(block Block[T]) bool {
-	blockValid := utils.CtBool(block.Valid)
+func (stash *Stash[T]) Put(block Block[T]) int {
 	found := 0
 
 	for i := 0; i < len(stash.blocks); i++ {
 		cur := stash.blocks[i]
 
-		match := blockValid &
-			utils.CtBool(cur.Valid) &
+		match := block.Valid &
+			cur.Valid &
 			utils.CtEqUint64(cur.ID, block.ID)
 
-		cur = CtSelectBlock(match, cur, block)
+		cur = *cur.Select(&block, match)
 		stash.blocks[i] = cur
 		found |= match
 	}
@@ -78,21 +80,17 @@ func (stash *Stash[T]) Put(block Block[T]) bool {
 	for i := 0; i < len(stash.blocks); i++ {
 		cur := stash.blocks[i]
 
-		free := utils.CtNot(utils.CtBool(cur.Valid))
-		take := blockValid &
+		free := utils.CtNot(cur.Valid)
+		take := block.Valid &
 			utils.CtNot(inserted) &
 			free
 
-		cur = CtSelectBlock(take, cur, block)
+		cur = *cur.Select(&block, take)
 		stash.blocks[i] = cur
 		inserted |= take
 	}
 
-	if blockValid == 0 {
-		return true
-	}
-
-	return inserted == 1
+	return utils.CtNot(block.Valid) | inserted
 }
 
 func (stash *Stash[T]) EvictToPath(
@@ -113,31 +111,27 @@ func (stash *Stash[T]) EvictToPath(
 		for i := 0; i < len(stash.blocks); i++ {
 			cur := stash.blocks[i]
 
-			onPath := utils.CtBool(positionMap.OnPath(
+			onPath := positionMap.OnPath(
 				cur.ID,
 				leaf,
 				depth,
 				pathLen,
-			))
+			)
 
-			eligible := utils.CtBool(cur.Valid) & onPath
+			eligible := cur.Valid & onPath
 			placed := 0
 
 			for slot := 0; slot < bucketSize; slot++ {
 				free := utils.CtNot(used[slot])
 				take := eligible & utils.CtNot(placed) & free
 
-				path[depth][slot] = CtSelectBlock(
-					take,
-					path[depth][slot],
-					cur,
-				)
+				path[depth][slot] = *path[depth][slot].Select(&cur, take)
 
 				used[slot] |= take
 				placed |= take
 			}
 
-			cur.Valid = utils.CtSelectBool(placed, cur.Valid, false)
+			cur.Valid = subtle.ConstantTimeSelect(placed, 0, cur.Valid)
 			stash.blocks[i] = cur
 		}
 	}
@@ -145,7 +139,7 @@ func (stash *Stash[T]) EvictToPath(
 	return path
 }
 
-func CtSelectBlock[T any](take int, oldValue Block[T], newValue Block[T]) Block[T] {
+func CtSelectBlock[T any](take int, oldValue Block[core.CTData], newValue Block[core.CTData]) Block[core.CTData] {
 	if take == 1 {
 		return newValue
 	}

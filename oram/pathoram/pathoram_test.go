@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
@@ -21,7 +22,7 @@ type DefaultPositonMap = *ct_positonmap.PositionMap
 // type DefaultPositonMap = *nda_positonmap.PositionMap
 
 func TestReadMissing(t *testing.T) {
-	client := newClient[int](t)
+	client := newClient[core.BasicData](t)
 
 	_, err := client.Read(42)
 	if err == nil {
@@ -34,27 +35,28 @@ func TestReadMissing(t *testing.T) {
 }
 
 func TestWriteRead(t *testing.T) {
-	client := newClient[string](t)
+	client := newClient[core.BasicData](t)
 
-	mustWrite(t, client, "first value", 10)
-	assertRead(t, client, 10, "first value")
+	value := basicData(0x10)
+	mustWrite(t, client, value, 10)
+	assertRead(t, client, 10, value)
 }
 
 func TestOverwrite(t *testing.T) {
-	client := newClient[string](t)
+	client := newClient[core.BasicData](t)
 
 	writes := []struct {
 		index uint64
-		value string
+		value core.BasicData
 	}{
-		{1, "alpha"},
-		{2, "bravo"},
-		{3, "charlie"},
-		{1, "alpha updated"},
-		{2, "bravo updated"},
+		{1, basicData(0x10)},
+		{2, basicData(0x20)},
+		{3, basicData(0x30)},
+		{1, basicData(0x40)},
+		{2, basicData(0x50)},
 	}
 
-	want := make(map[uint64]string)
+	want := make(map[uint64]core.BasicData)
 
 	for _, w := range writes {
 		mustWrite(t, client, w.value, w.index)
@@ -69,13 +71,14 @@ func TestOverwrite(t *testing.T) {
 }
 
 func TestZeroValue(t *testing.T) {
-	client := newClient[int](t)
+	client := newClient[core.BasicData](t)
 
-	mustWrite(t, client, 0, 7)
-	assertRead(t, client, 7, 0)
+	var zero core.BasicData
+	mustWrite(t, client, zero, 7)
+	assertRead(t, client, 7, zero)
 }
 
-func newClient[T any](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
+func newClient[T core.CTData](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](8)
@@ -84,7 +87,7 @@ func newClient[T any](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
-func mustWrite[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
+func mustWrite[T core.CTData, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
 	t.Helper()
 
 	if err := client.Write(value, index); err != nil {
@@ -92,7 +95,7 @@ func mustWrite[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.
 	}
 }
 
-func mustRead[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64) T {
+func mustRead[T core.CTData, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64) T {
 	t.Helper()
 
 	got, err := client.Read(index)
@@ -103,7 +106,10 @@ func mustRead[T any, P positionmap.PositionMap](t *testing.T, client *pathoram.O
 	return got
 }
 
-func assertRead[T comparable, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64, want T) {
+func assertRead[T interface {
+	core.CTData
+	comparable
+}, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64, want T) {
 	t.Helper()
 
 	got := mustRead(t, client, index)

@@ -1,9 +1,11 @@
 package pathoram
 
 import (
+	"crypto/subtle"
 	"fmt"
 	"math"
 
+	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/io"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
@@ -12,22 +14,34 @@ import (
 const SECURITY_BITS = 128
 const BUCKET_SIZE = 4
 
-type Block[T any] struct {
+type Block[T core.CTData] struct {
 	ID    uint64
 	Data  T
-	Valid bool
+	Valid int
 }
 
-type Bucket[T any] []Block[T]
+type Bucket[T core.CTData] []Block[T]
 
-type ORAMClient[T any, P positionmap.PositionMap] struct {
+func (block *Block[T]) Select(candidate *Block[T], condition int) *Block[T] {
+	id := utils.CtSelect64(condition, candidate.ID, block.ID)
+	valid := subtle.ConstantTimeSelect(condition, candidate.Valid, block.Valid)
+	data := block.Data.Select(candidate.Data, condition).(T)
+
+	return &Block[T]{
+		ID:    id,
+		Data:  data,
+		Valid: valid,
+	}
+}
+
+type ORAMClient[T core.CTData, P positionmap.PositionMap] struct {
 	Stash            Stash[T]
 	PositionMap      P
 	TreeORAMClientIO io.TreeORAMClientIO[Bucket[T]]
 	BucketSize       int
 }
 
-func NewORAMClient[T any, P positionmap.PositionMap](
+func NewORAMClient[T core.CTData, P positionmap.PositionMap](
 	clientIO io.TreeORAMClientIO[Bucket[T]],
 	bucketSize int,
 	option OptionPositionMap[P],
@@ -58,7 +72,7 @@ func (oram *ORAMClient[T, P]) Read(index uint64) (T, error) {
 		var zero T
 		return zero, err
 	}
-	if !ok {
+	if ok == 0 {
 		var zero T
 		return zero, fmt.Errorf("block not found: index=%d", index)
 	}
@@ -71,16 +85,16 @@ func (oram *ORAMClient[T, P]) Write(value T, index uint64) error {
 	return err
 }
 
-func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, bool, error) {
+func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error) {
 	var zero T
 	leafCount := oram.TreeORAMClientIO.LeafCount()
 
 	leaf, ok := oram.PositionMap.Get(index)
-	if !ok {
+	if ok == 0 {
 		var err error
 		leaf, err = utils.RandUint64(leafCount)
 		if err != nil {
-			return zero, false, err
+			return zero, 0, err
 		}
 
 		oram.PositionMap.Set(index, leaf)
@@ -88,30 +102,30 @@ func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, bool, erro
 
 	path, err := oram.TreeORAMClientIO.Read(leaf)
 	if err != nil {
-		return zero, false, err
+		return zero, 0, err
 	}
 	oram.Stash.AddPath(path, oram.BucketSize)
 
 	nextLeaf, err := utils.RandUint64(leafCount)
 	if err != nil {
-		return zero, false, err
+		return zero, 0, err
 	}
 	oram.PositionMap.Set(index, nextLeaf)
 
 	value, ok := oram.Stash.Get(index)
 
 	if writeValue != nil {
-		value, ok = *writeValue, true
+		value, ok = *writeValue, 1
 		oram.Stash.Put(Block[T]{
 			ID:    index,
 			Data:  *writeValue,
-			Valid: true,
+			Valid: 1,
 		})
 	}
 
 	writePath := oram.Stash.EvictToPath(leaf, len(path), oram.BucketSize, oram.PositionMap)
 	if err := oram.TreeORAMClientIO.Write(writePath, leaf); err != nil {
-		return zero, false, err
+		return zero, 0, err
 	}
 
 	return value, ok, nil
