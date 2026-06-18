@@ -1,7 +1,9 @@
 package pathoram
 
 import (
+	crand "crypto/rand"
 	"crypto/subtle"
+	"encoding/binary"
 	"fmt"
 	"math"
 
@@ -22,16 +24,45 @@ type Block[T core.CTData] struct {
 
 type Bucket[T core.CTData] []Block[T]
 
-func (block *Block[T]) Select(candidate *Block[T], condition int) *Block[T] {
+func (block Block[T]) Select(candidate Block[T], condition int) Block[T] {
 	id := utils.CtSelect64(condition, candidate.ID, block.ID)
 	valid := subtle.ConstantTimeSelect(condition, candidate.Valid, block.Valid)
-	data := block.Data.Select(candidate.Data, condition).(T)
+	data := selectData(block.Data, candidate.Data, condition)
 
-	return &Block[T]{
+	return Block[T]{
 		ID:    id,
 		Data:  data,
 		Valid: valid,
 	}
+}
+
+func selectData[T core.CTData](oldValue T, newValue T, condition int) T {
+	if oldData, ok := any(oldValue).(core.BasicData); ok {
+		newData := any(newValue).(core.BasicData)
+		var out core.BasicData
+		condition = subtle.ConstantTimeEq(int32(condition), 1)
+
+		for i := 0; i < core.BasicDataSize; i++ {
+			out[i] = uint8(subtle.ConstantTimeSelect(
+				condition,
+				int(newData[i]),
+				int(oldData[i]),
+			))
+		}
+
+		return any(out).(T)
+	}
+
+	return oldValue.Select(newValue, condition).(T)
+}
+
+func randLeaf(leafCount uint64) (uint64, error) {
+	var buf [8]byte
+	if _, err := crand.Read(buf[:]); err != nil {
+		return 0, err
+	}
+
+	return binary.LittleEndian.Uint64(buf[:]) & (leafCount - 1), nil
 }
 
 type ORAMClient[T core.CTData, P positionmap.PositionMap] struct {
@@ -92,7 +123,7 @@ func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error
 	leaf, ok := oram.PositionMap.Get(index)
 	if ok == 0 {
 		var err error
-		leaf, err = utils.RandUint64(leafCount)
+		leaf, err = randLeaf(leafCount)
 		if err != nil {
 			return zero, 0, err
 		}
@@ -106,7 +137,7 @@ func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error
 	}
 	oram.Stash.AddPath(path, oram.BucketSize)
 
-	nextLeaf, err := utils.RandUint64(leafCount)
+	nextLeaf, err := randLeaf(leafCount)
 	if err != nil {
 		return zero, 0, err
 	}
