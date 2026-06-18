@@ -64,29 +64,29 @@ func (stash *Stash[T]) Put(block Block[T]) int {
 	found := 0
 
 	for i := 0; i < len(stash.blocks); i++ {
-		cur := stash.blocks[i]
+		current := stash.blocks[i]
 
 		match := block.Valid &
-			cur.Valid &
-			utils.CtEqUint64(cur.ID, block.ID)
+			current.Valid &
+			utils.CtEqUint64(current.ID, block.ID)
 
-		cur = *cur.Select(&block, match)
-		stash.blocks[i] = cur
+		current = *current.Select(&block, match)
+		stash.blocks[i] = current
 		found |= match
 	}
 
 	inserted := found
 
 	for i := 0; i < len(stash.blocks); i++ {
-		cur := stash.blocks[i]
+		current := stash.blocks[i]
 
-		free := utils.CtNot(cur.Valid)
+		free := utils.CtNot(current.Valid)
 		take := block.Valid &
 			utils.CtNot(inserted) &
 			free
 
-		cur = *cur.Select(&block, take)
-		stash.blocks[i] = cur
+		current = *current.Select(&block, take)
+		stash.blocks[i] = current
 		inserted |= take
 	}
 
@@ -109,39 +109,32 @@ func (stash *Stash[T]) EvictToPath(
 		used := make([]int, bucketSize)
 
 		for i := 0; i < len(stash.blocks); i++ {
-			cur := stash.blocks[i]
+			current := stash.blocks[i]
 
 			onPath := positionMap.OnPath(
-				cur.ID,
+				current.ID,
 				leaf,
 				depth,
 				pathLen,
 			)
 
-			eligible := cur.Valid & onPath
+			eligible := current.Valid & onPath
 			placed := 0
 
 			for slot := 0; slot < bucketSize; slot++ {
 				free := utils.CtNot(used[slot])
 				take := eligible & utils.CtNot(placed) & free
 
-				path[depth][slot] = *path[depth][slot].Select(&cur, take)
+				path[depth][slot] = *path[depth][slot].Select(&current, take)
 
 				used[slot] |= take
 				placed |= take
 			}
 
-			cur.Valid = subtle.ConstantTimeSelect(placed, 0, cur.Valid)
-			stash.blocks[i] = cur
+			current.Valid = subtle.ConstantTimeSelect(placed, 0, current.Valid)
+			stash.blocks[i] = current
 		}
 	}
 
 	return path
-}
-
-func CtSelectBlock[T any](take int, oldValue Block[core.CTData], newValue Block[core.CTData]) Block[core.CTData] {
-	if take == 1 {
-		return newValue
-	}
-	return oldValue
 }
