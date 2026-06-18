@@ -10,7 +10,10 @@ import (
 func main() {
 	const leafCount uint64 = 16
 
-	store := storage.NewMemoryTreeStorage[pathoram.Bucket[core.BasicData]](leafCount)
+	store := storage.NewTree(
+		leafCount,
+		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[core.BasicData], uint8]],
+	)
 	interf := direct.NewDirectTreeORAM(store)
 	client := pathoram.NewORAMClient(interf, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
 

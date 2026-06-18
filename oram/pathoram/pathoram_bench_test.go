@@ -63,7 +63,10 @@ func BenchmarkWrite(b *testing.B) {
 func newBenchClient[T core.CTData](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
-	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](leaves)
+	store := storage.NewTree(
+		leaves,
+		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[T], uint8]],
+	)
 	treeIO := direct.NewDirectTreeORAM(store)
 
 	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
