@@ -11,7 +11,7 @@ type DirectTreeORAM[T any, S storage.Storage[T]] struct {
 
 func NewDirectTreeORAM[T any, S storage.Storage[T]](store S) *DirectTreeORAM[T, S] {
 	return &DirectTreeORAM[T, S]{
-		OramServer: *pathoram.NewPathORAMServer[T, S](store),
+		OramServer: *pathoram.NewPathORAMServer(store),
 	}
 }
 

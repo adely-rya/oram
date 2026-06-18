@@ -9,7 +9,7 @@ type PositionMap struct {
 type positionEntry struct {
 	index uint64
 	leaf  uint64
-	used  uint64
+	used  int
 }
 
 func New(capacity int) *PositionMap {
@@ -18,9 +18,9 @@ func New(capacity int) *PositionMap {
 	}
 }
 
-func (positionMap *PositionMap) Get(index uint64) (uint64, bool) {
+func (positionMap *PositionMap) Get(index uint64) (uint64, int) {
 	leaf, found := positionMap.getCT(index)
-	return leaf, found == 1
+	return leaf, found
 }
 
 func (positionMap *PositionMap) Set(index uint64, leaf uint64) {
@@ -30,31 +30,31 @@ func (positionMap *PositionMap) Set(index uint64, leaf uint64) {
 }
 
 func (positionMap *PositionMap) SetOK(index uint64, leaf uint64) bool {
-	var exists uint64
+	var exists int
 	for i := range positionMap.leaves {
 		e := &positionMap.leaves[i]
-		exists |= e.used & utils.CtEq64(e.index, index)
+		exists |= e.used & utils.CtEqUint64(e.index, index)
 	}
 
-	var inserted uint64
-	var written uint64
+	var inserted int
+	var written int
 
 	for i := range positionMap.leaves {
 		e := &positionMap.leaves[i]
 
 		used := e.used
-		match := used & utils.CtEq64(e.index, index)
+		match := used & utils.CtEqUint64(e.index, index)
 
 		shouldUpdate := exists & match
 
-		empty := used ^ 1
-		shouldInsert := (exists ^ 1) & (inserted ^ 1) & empty
+		empty := utils.CtNot(used)
+		shouldInsert := utils.CtNot(exists) & utils.CtNot(inserted) & empty
 
 		write := shouldUpdate | shouldInsert
 
 		e.index = utils.CtSelect64(write, index, e.index)
 		e.leaf = utils.CtSelect64(write, leaf, e.leaf)
-		e.used = utils.CtSelect64(shouldInsert, 1, e.used)
+		e.used = utils.CtSelectBit(shouldInsert, e.used, 1)
 
 		inserted |= shouldInsert
 		written |= write
@@ -68,9 +68,9 @@ func (positionMap *PositionMap) OnPath(
 	pathLeaf uint64,
 	depth int,
 	pathLen int,
-) bool {
+) int {
 	if pathLen <= 0 || depth < 0 || depth >= pathLen {
-		return false
+		return 0
 	}
 
 	blockLeaf, found := positionMap.getCT(blockID)
@@ -78,22 +78,22 @@ func (positionMap *PositionMap) OnPath(
 	height := pathLen - 1
 	shift := uint(height - depth)
 
-	prefixMatch := utils.CtEq64(blockLeaf>>shift, pathLeaf>>shift)
-	isRoot := utils.CtEq64(uint64(depth), 0)
+	prefixMatch := utils.CtEqUint64(blockLeaf>>shift, pathLeaf>>shift)
+	isRoot := utils.CtEqUint64(uint64(depth), 0)
 
-	onPath := isRoot | ((isRoot ^ 1) & prefixMatch)
+	onPath := isRoot | (utils.CtNot(isRoot) & prefixMatch)
 
-	return (found & onPath) == 1
+	return found & onPath
 }
 
-func (positionMap *PositionMap) getCT(index uint64) (uint64, uint64) {
+func (positionMap *PositionMap) getCT(index uint64) (uint64, int) {
 	var leaf uint64
-	var found uint64
+	var found int
 
 	for i := range positionMap.leaves {
 		e := &positionMap.leaves[i]
 
-		match := e.used & utils.CtEq64(e.index, index)
+		match := e.used & utils.CtEqUint64(e.index, index)
 
 		leaf = utils.CtSelect64(match, e.leaf, leaf)
 		found |= match

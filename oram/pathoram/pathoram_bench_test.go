@@ -39,7 +39,7 @@ func BenchmarkWrite(b *testing.B) {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
 			client := newBenchClient[core.BasicData](b, leaves)
 			n := blockCount(leaves)
-			value := data(0xff)
+			value := basicData(0xff)
 
 			seedBlocks(b, client, n)
 
@@ -60,7 +60,7 @@ func BenchmarkWrite(b *testing.B) {
 	}
 }
 
-func newBenchClient[T any](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
+func newBenchClient[T core.CTData](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
 	store := storage.NewMemoryTreeStorage[pathoram.Bucket[T]](leaves)
@@ -93,7 +93,7 @@ func seedBlocks(
 	b.Helper()
 
 	for i := 0; i < n; i++ {
-		if err := client.Write(data(byte(i)), uint64(i)); err != nil {
+		if err := client.Write(basicData(byte(i)), uint64(i)); err != nil {
 			b.Fatalf("seed write index=%d failed: %v", i, err)
 		}
 	}
@@ -118,7 +118,7 @@ func assertReadBench(
 	sink = got
 }
 
-func data(seed byte) core.BasicData {
+func basicData(seed byte) core.BasicData {
 	var value core.BasicData
 	for i := range value {
 		value[i] = seed + byte(i)
