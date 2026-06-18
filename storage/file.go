@@ -6,19 +6,19 @@ import (
 	"os"
 )
 
-type FileValue[T any] interface {
+type FileValue interface {
 	Size() uint64
 	Encode() ([]byte, error)
-	Decode([]byte) (T, error)
+	Decode([]byte) (FileValue, error)
 }
 
-type FileStorage[T FileValue[T]] struct {
+type FileStorage[T FileValue] struct {
 	file      *os.File
 	size      uint64
 	valueSize uint64
 }
 
-func NewFileStorage[T FileValue[T]](path string, size uint64) (*FileStorage[T], error) {
+func NewFileStorage[T FileValue](path string, size uint64) (*FileStorage[T], error) {
 	var zero T
 
 	valueSize := zero.Size()
@@ -87,7 +87,7 @@ func (s *FileStorage[T]) Read(index uint64) (T, error) {
 		return zero, err
 	}
 
-	return value, nil
+	return value.(T), nil
 }
 
 func (s *FileStorage[T]) Write(value T, index uint64) error {
