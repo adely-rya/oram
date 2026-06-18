@@ -22,6 +22,10 @@ func NewFileStorage[T FileValue](path string, size uint64) (*FileStorage[T], err
 	var zero T
 
 	valueSize := zero.Size()
+	if valueSize == 0 {
+		return nil, fmt.Errorf("file value size must be positive")
+	}
+
 	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err

@@ -1,6 +1,9 @@
 package core
 
-import "crypto/subtle"
+import (
+	"crypto/subtle"
+	"fmt"
+)
 
 const BasicDataSize = 32
 
@@ -24,4 +27,25 @@ func (data BasicData) Select(candidate CTData, condition int) CTData {
 	}
 
 	return result
+}
+
+type Serializable interface {
+	Serialize() ([]byte, error)
+	Deserialize([]byte) (Serializable, error)
+}
+
+func (data BasicData) Serialize() ([]byte, error) {
+	out := make([]byte, BasicDataSize)
+	copy(out, data[:])
+	return out, nil
+}
+
+func (data BasicData) Deserialize(buf []byte) (Serializable, error) {
+	if len(buf) != BasicDataSize {
+		return BasicData{}, fmt.Errorf("core: basic data size mismatch: got=%d, want=%d", len(buf), BasicDataSize)
+	}
+
+	var out BasicData
+	copy(out[:], buf)
+	return out, nil
 }
