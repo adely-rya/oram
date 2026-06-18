@@ -19,17 +19,22 @@ func New(capacity int) *PositionMap {
 }
 
 func (positionMap *PositionMap) Get(index uint64) (uint64, int) {
-	leaf, found := positionMap.getCT(index)
+	var leaf uint64
+	var found int
+
+	for i := range positionMap.leaves {
+		e := &positionMap.leaves[i]
+
+		match := e.used & utils.CtEqUint64(e.index, index)
+
+		leaf = utils.CtSelect64(match, e.leaf, leaf)
+		found |= match
+	}
+
 	return leaf, found
 }
 
 func (positionMap *PositionMap) Set(index uint64, leaf uint64) {
-	if !positionMap.SetOK(index, leaf) {
-		panic("positionmap: capacity exceeded")
-	}
-}
-
-func (positionMap *PositionMap) SetOK(index uint64, leaf uint64) bool {
 	var exists int
 	for i := range positionMap.leaves {
 		e := &positionMap.leaves[i]
@@ -60,7 +65,9 @@ func (positionMap *PositionMap) SetOK(index uint64, leaf uint64) bool {
 		written |= write
 	}
 
-	return written == 1
+	if written == 0 {
+		panic("positionmap: capacity exceeded")
+	}
 }
 
 func (positionMap *PositionMap) OnPath(
@@ -69,11 +76,7 @@ func (positionMap *PositionMap) OnPath(
 	depth int,
 	pathLen int,
 ) int {
-	if pathLen <= 0 || depth < 0 || depth >= pathLen {
-		return 0
-	}
-
-	blockLeaf, found := positionMap.getCT(blockID)
+	blockLeaf, found := positionMap.Get(blockID)
 
 	height := pathLen - 1
 	shift := uint(height - depth)
@@ -84,20 +87,4 @@ func (positionMap *PositionMap) OnPath(
 	onPath := isRoot | (utils.CtNot(isRoot) & prefixMatch)
 
 	return found & onPath
-}
-
-func (positionMap *PositionMap) getCT(index uint64) (uint64, int) {
-	var leaf uint64
-	var found int
-
-	for i := range positionMap.leaves {
-		e := &positionMap.leaves[i]
-
-		match := e.used & utils.CtEqUint64(e.index, index)
-
-		leaf = utils.CtSelect64(match, e.leaf, leaf)
-		found |= match
-	}
-
-	return leaf, found
 }
