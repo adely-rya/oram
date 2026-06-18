@@ -8,9 +8,18 @@ import (
 	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
+
+	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
+	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
 )
 
 var sink core.BasicData
+var DefaultPositonMapOption = pathoram.OptionCTPositionMap
+
+type DefaultPositonMap = *ct_positonmap.PositionMap
+
+// var DefaultPositonMapOption = pathoram.OptionNDAPositionMap
+// type DefaultPositonMap = *nda_positonmap.PositionMap
 
 func BenchmarkRead(b *testing.B) {
 	for _, leaves := range leafCounts() {
