@@ -120,3 +120,12 @@ func assertRead[T interface {
 		t.Fatalf("read index=%d: got=%v want=%v", index, got, want)
 	}
 }
+
+func basicData(seed byte) core.BasicData {
+	var value core.BasicData
+	for i := range value {
+		value[i] = seed + byte(i)
+	}
+
+	return value
+}
