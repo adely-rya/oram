@@ -1,4 +1,4 @@
-package storage
+package tree
 
 type Node[Value any, Extension any] struct {
 	Value     Value

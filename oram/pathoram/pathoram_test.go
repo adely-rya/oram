@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
+	"github.com/adely-rya/oram/tree"
 
 	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
 	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
@@ -81,13 +81,12 @@ func TestZeroValue(t *testing.T) {
 func newClient[T core.Selectable](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
-	store := storage.NewTree(
+	store := tree.NewTree(
 		8,
-		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[T], uint8]],
+		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
 	)
-	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
+	return pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
 func mustWrite[T core.Selectable, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
