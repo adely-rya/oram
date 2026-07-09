@@ -8,13 +8,13 @@ import (
 	"github.com/adely-rya/oram/utils"
 )
 
-type Stash[T core.CTData] struct {
+type Stash[T core.Selectable] struct {
 	blocks []Block[T]
 	leaves []uint64
 	found  []int
 }
 
-func NewStash[T core.CTData](maxBlocks uint64) Stash[T] {
+func NewStash[T core.Selectable](maxBlocks uint64) Stash[T] {
 	if maxBlocks <= 0 {
 		panic("pathoram: maxBlocks must be positive")
 	}
