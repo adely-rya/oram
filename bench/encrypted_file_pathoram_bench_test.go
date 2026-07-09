@@ -7,7 +7,6 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/encrypt"
-	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
 )
@@ -102,10 +101,8 @@ func newEncryptedFileBenchClient(
 	store := encrypt.NewEncryptionStorage(fileStore, enc)
 	initEncryptedFileBenchStorage(b, store, fileStore.Sync)
 
-	treeIO := direct.NewDirectTreeORAM(store)
-
 	return pathoram.NewORAMClient(
-		treeIO,
+		store,
 		pathoram.BUCKET_SIZE,
 		DefaultPositonMapOption,
 	), fileStore.Sync
@@ -114,7 +111,7 @@ func newEncryptedFileBenchClient(
 func initEncryptedFileBenchStorage(
 	b *testing.B,
 	store interface {
-		storage.Storage[encryptedFileBucket]
+		core.IO[encryptedFileBucket]
 		Init(encryptedFileBucket) error
 	},
 	syncFile func() error,

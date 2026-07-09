@@ -4,15 +4,14 @@ import (
 	"fmt"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/storage"
 )
 
-type EncryptionStorage[T core.Serializable, U core.Serializable, S storage.Storage[U]] struct {
+type EncryptionStorage[T core.Serializable, U core.Serializable, S core.IO[U]] struct {
 	Storage    S
 	Encryption Encryption[T, U]
 }
 
-func NewEncryptionStorage[T core.Serializable, U core.Serializable, S storage.Storage[U]](
+func NewEncryptionStorage[T core.Serializable, U core.Serializable, S core.IO[U]](
 	storage S,
 	encryption Encryption[T, U],
 ) *EncryptionStorage[T, U, S] {

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
+	"github.com/adely-rya/oram/tree"
 
 	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
 	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
@@ -72,13 +72,12 @@ func BenchmarkWrite(b *testing.B) {
 func newBenchClient[T core.Selectable](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
-	store := storage.NewTree(
+	store := tree.NewTree(
 		leaves,
-		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[T], uint8]],
+		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
 	)
-	treeIO := direct.NewDirectTreeORAM(store)
 
-	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
+	return pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
 func leafCounts() []uint64 {
