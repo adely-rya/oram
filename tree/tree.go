@@ -1,4 +1,4 @@
-package storage
+package tree
 
 import (
 	"fmt"
@@ -7,13 +7,13 @@ import (
 )
 
 type Tree[Value any, Extension any] struct {
-	Storage Storage[Node[Value, Extension]]
+	Storage core.IO[Node[Value, Extension]]
 }
 
 func NewTree[
 	Value any,
 	Extension any,
-	S Storage[Node[Value, Extension]],
+	S core.IO[Node[Value, Extension]],
 ](N uint64, init func(uint64) S) *Tree[Value, Extension] {
 	nodeCount := uint64(0)
 	if N > 0 {

@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"math/bits"
 
-	"github.com/adely-rya/oram/storage"
+	"github.com/adely-rya/oram/core"
 )
 
-type PathORAMServer[T any, S storage.Storage[T]] struct {
+type PathORAMServer[T any, S core.IO[T]] struct {
 	Storage S
 }
 
-func NewPathORAMServer[T any, S storage.Storage[T]](store S) *PathORAMServer[T, S] {
+func NewPathORAMServer[T any, S core.IO[T]](store S) *PathORAMServer[T, S] {
 	return &PathORAMServer[T, S]{
 		Storage: store,
 	}
