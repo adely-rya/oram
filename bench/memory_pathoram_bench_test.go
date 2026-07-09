@@ -69,7 +69,7 @@ func BenchmarkWrite(b *testing.B) {
 	}
 }
 
-func newBenchClient[T core.CTData](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
+func newBenchClient[T core.Selectable](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
 	store := storage.NewTree(
