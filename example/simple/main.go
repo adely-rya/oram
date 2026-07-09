@@ -2,20 +2,19 @@ package main
 
 import (
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
+	"github.com/adely-rya/oram/tree"
 )
 
 func main() {
 	const leafCount uint64 = 16
 
-	store := storage.NewTree(
+	store := tree.NewTree(
 		leafCount,
-		storage.NewMemoryStorage[storage.Node[pathoram.Bucket[core.BasicData], uint8]],
+		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[core.BasicData], uint8]],
 	)
-	interf := direct.NewDirectTreeORAM(store)
-	client := pathoram.NewORAMClient(interf, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
+	client := pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
 
 	var data core.BasicData
 	data[0] = 10

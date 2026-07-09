@@ -6,7 +6,6 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/encrypt"
-	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
 )
@@ -34,13 +33,11 @@ func main() {
 		check(fileStore.Close())
 	}()
 
-	store := encrypt.NewEncryptionStorage[bucket](fileStore, enc)
+	store := encrypt.NewEncryptIO(fileStore, enc)
 	check(store.Init(emptyBucket()))
 
-	tree := direct.NewDirectTreeORAM(store)
-
 	client := pathoram.NewORAMClient(
-		tree,
+		store,
 		pathoram.BUCKET_SIZE,
 		pathoram.OptionNDAPositionMap,
 	)
