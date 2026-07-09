@@ -9,11 +9,62 @@ const BasicDataSize = 32
 
 type BasicData [BasicDataSize]uint8
 
-type CTData interface {
-	Select(CTData, int) CTData
+type Comparable interface {
+	Cmp(Comparable) int
 }
 
-func (data BasicData) Select(candidate CTData, condition int) CTData {
+type Ordered interface {
+	Less(Ordered) int
+}
+
+type Selectable interface {
+	Select(Selectable, int) Selectable
+}
+
+func Cmp[V Comparable](base, another V) int {
+	result := base.Cmp(another)
+	return result
+}
+
+func Less[V Ordered](base, another V) int {
+	result := base.Less(another)
+	return result
+}
+
+func Select[V Selectable](base, candidate V, condition int) V {
+	result := base.Select(candidate, condition)
+	return result.(V)
+}
+
+func (base BasicData) Cmp(another Comparable) int {
+	a := another.(BasicData)
+	return subtle.ConstantTimeCompare(base[:], a[:])
+}
+
+func (base BasicData) Less(another Ordered) int {
+	less := 0
+	greater := 0
+
+	a := base
+	b := another.(BasicData)
+
+	for i := 0; i < len(base); i++ {
+		ai := int(a[i])
+		bi := int(b[i])
+
+		eq := subtle.ConstantTimeByteEq(a[i], b[i])
+		aLess := subtle.ConstantTimeLessOrEq(ai, bi) & (eq ^ 1)
+		aGreater := subtle.ConstantTimeLessOrEq(bi, ai) & (eq ^ 1)
+		undecided := (less | greater) ^ 1
+
+		less |= undecided & aLess
+		greater |= undecided & aGreater
+	}
+
+	return less
+}
+
+func (data BasicData) Select(candidate Selectable, condition int) Selectable {
 	candidateData := candidate.(BasicData)
 	result := BasicData{}
 	condition = subtle.ConstantTimeEq(int32(condition), 1)

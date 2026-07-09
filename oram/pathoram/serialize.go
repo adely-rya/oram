@@ -80,7 +80,7 @@ func (bucket Bucket[T]) Deserialize(buf []byte) (core.Serializable, error) {
 	return out, nil
 }
 
-func writeBlock[T core.CTData](buf []byte, block Block[T]) error {
+func writeBlock[T core.Selectable](buf []byte, block Block[T]) error {
 	if len(buf) != serializedBlockSize {
 		return fmt.Errorf(
 			"pathoram: serialized block buffer size mismatch: got=%d, want=%d",
@@ -114,7 +114,7 @@ func writeBlock[T core.CTData](buf []byte, block Block[T]) error {
 	return nil
 }
 
-func readBlock[T core.CTData](buf []byte) (Block[T], error) {
+func readBlock[T core.Selectable](buf []byte) (Block[T], error) {
 	if len(buf) != serializedBlockSize {
 		return Block[T]{}, fmt.Errorf(
 			"pathoram: serialized block size mismatch: got=%d, want=%d",

@@ -141,7 +141,7 @@ func emptyEncryptedFileBucket() encryptedFileBucket {
 }
 
 func fileLeafCounts() []uint64 {
-	return []uint64{8, 64, 1024}
+	return []uint64{8, 64, 1024, 134217728}
 }
 
 func fileBenchStoragePath(b *testing.B) string {
