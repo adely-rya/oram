@@ -33,7 +33,7 @@ func main() {
 		check(fileStore.Close())
 	}()
 
-	store := encrypt.NewEncryptionStorage[bucket](fileStore, enc)
+	store := encrypt.NewEncryptIO(fileStore, enc)
 	check(store.Init(emptyBucket()))
 
 	client := pathoram.NewORAMClient(

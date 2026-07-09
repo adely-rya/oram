@@ -6,26 +6,26 @@ import (
 	"github.com/adely-rya/oram/core"
 )
 
-type EncryptionStorage[T core.Serializable, U core.Serializable, S core.IO[U]] struct {
+type EncryptIO[T core.Serializable, U core.Serializable, S core.IO[U]] struct {
 	Storage    S
 	Encryption Encryption[T, U]
 }
 
-func NewEncryptionStorage[T core.Serializable, U core.Serializable, S core.IO[U]](
+func NewEncryptIO[T core.Serializable, U core.Serializable, S core.IO[U]](
 	storage S,
 	encryption Encryption[T, U],
-) *EncryptionStorage[T, U, S] {
-	return &EncryptionStorage[T, U, S]{
+) *EncryptIO[T, U, S] {
+	return &EncryptIO[T, U, S]{
 		Storage:    storage,
 		Encryption: encryption,
 	}
 }
 
-func (storage *EncryptionStorage[T, U, S]) Size() uint64 {
+func (storage *EncryptIO[T, U, S]) Size() uint64 {
 	return storage.Storage.Size()
 }
 
-func (storage *EncryptionStorage[T, U, S]) Read(index uint64) (T, error) {
+func (storage *EncryptIO[T, U, S]) Read(index uint64) (T, error) {
 	var zero T
 
 	cipher, err := storage.Storage.Read(index)
@@ -41,7 +41,7 @@ func (storage *EncryptionStorage[T, U, S]) Read(index uint64) (T, error) {
 	return value, nil
 }
 
-func (storage *EncryptionStorage[T, U, S]) Write(value T, index uint64) error {
+func (storage *EncryptIO[T, U, S]) Write(value T, index uint64) error {
 	cipher, err := storage.Encryption.Enc(value)
 	if err != nil {
 		return fmt.Errorf("storage: encrypt index %d: %w", index, err)
@@ -50,7 +50,7 @@ func (storage *EncryptionStorage[T, U, S]) Write(value T, index uint64) error {
 	return storage.Storage.Write(cipher, index)
 }
 
-func (storage *EncryptionStorage[T, U, S]) Init(value T) error {
+func (storage *EncryptIO[T, U, S]) Init(value T) error {
 	for i := uint64(0); i < storage.Size(); i++ {
 		if err := storage.Write(value, i); err != nil {
 			return err

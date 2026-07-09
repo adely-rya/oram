@@ -98,7 +98,7 @@ func newEncryptedFileBenchClient(
 		b.Fatalf("new encryption failed: %v", err)
 	}
 
-	store := encrypt.NewEncryptionStorage(fileStore, enc)
+	store := encrypt.NewEncryptIO(fileStore, enc)
 	initEncryptedFileBenchStorage(b, store, fileStore.Sync)
 
 	return pathoram.NewORAMClient(
