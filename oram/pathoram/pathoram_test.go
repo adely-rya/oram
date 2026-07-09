@@ -78,7 +78,7 @@ func TestZeroValue(t *testing.T) {
 	assertRead(t, client, 7, zero)
 }
 
-func newClient[T core.CTData](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
+func newClient[T core.Selectable](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
 	store := storage.NewTree(
@@ -90,7 +90,7 @@ func newClient[T core.CTData](t *testing.T) *pathoram.ORAMClient[T, DefaultPosit
 	return pathoram.NewORAMClient(treeIO, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
 
-func mustWrite[T core.CTData, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
+func mustWrite[T core.Selectable, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], value T, index uint64) {
 	t.Helper()
 
 	if err := client.Write(value, index); err != nil {
@@ -98,7 +98,7 @@ func mustWrite[T core.CTData, P positionmap.PositionMap](t *testing.T, client *p
 	}
 }
 
-func mustRead[T core.CTData, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64) T {
+func mustRead[T core.Selectable, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64) T {
 	t.Helper()
 
 	got, err := client.Read(index)
@@ -110,7 +110,7 @@ func mustRead[T core.CTData, P positionmap.PositionMap](t *testing.T, client *pa
 }
 
 func assertRead[T interface {
-	core.CTData
+	core.Selectable
 	comparable
 }, P positionmap.PositionMap](t *testing.T, client *pathoram.ORAMClient[T, P], index uint64, want T) {
 	t.Helper()

@@ -16,13 +16,13 @@ import (
 const SECURITY_BITS = 128
 const BUCKET_SIZE = 4
 
-type Block[T core.CTData] struct {
+type Block[T core.Selectable] struct {
 	ID    uint64
 	Data  T
 	Valid int
 }
 
-type Bucket[T core.CTData] []Block[T]
+type Bucket[T core.Selectable] []Block[T]
 
 func (block Block[T]) Select(candidate Block[T], condition int) Block[T] {
 	id := utils.CtSelect64(condition, candidate.ID, block.ID)
@@ -36,7 +36,7 @@ func (block Block[T]) Select(candidate Block[T], condition int) Block[T] {
 	}
 }
 
-func selectData[T core.CTData](oldValue T, newValue T, condition int) T {
+func selectData[T core.Selectable](oldValue T, newValue T, condition int) T {
 	if oldData, ok := any(oldValue).(core.BasicData); ok {
 		newData := any(newValue).(core.BasicData)
 		var out core.BasicData
@@ -65,14 +65,14 @@ func randLeaf(leafCount uint64) (uint64, error) {
 	return binary.LittleEndian.Uint64(buf[:]) & (leafCount - 1), nil
 }
 
-type ORAMClient[T core.CTData, P positionmap.PositionMap] struct {
+type ORAMClient[T core.Selectable, P positionmap.PositionMap] struct {
 	Stash            Stash[T]
 	PositionMap      P
 	TreeORAMClientIO io.TreeORAMClientIO[Bucket[T]]
 	BucketSize       int
 }
 
-func NewORAMClient[T core.CTData, P positionmap.PositionMap](
+func NewORAMClient[T core.Selectable, P positionmap.PositionMap](
 	clientIO io.TreeORAMClientIO[Bucket[T]],
 	bucketSize int,
 	option OptionPositionMap[P],
