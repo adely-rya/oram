@@ -6,7 +6,8 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/io/encrypt"
+	"github.com/adely-rya/oram/encrypt"
+	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
 )
@@ -78,7 +79,7 @@ func newEncryptedFileBenchClient(
 ) (*pathoram.ORAMClient[core.BasicData, DefaultPositonMap], func() error) {
 	b.Helper()
 
-	store, err := storage.NewFileStorage[encrypt.BasicBucketCipher](
+	fileStore, err := storage.NewFileStorage[encrypt.Ciphertext](
 		fileBenchStoragePath(b),
 		2*leaves-1,
 	)
@@ -86,52 +87,45 @@ func newEncryptedFileBenchClient(
 		b.Fatalf("new file storage failed: %v", err)
 	}
 	b.Cleanup(func() {
-		if err := store.Close(); err != nil {
+		if err := fileStore.Close(); err != nil {
 			b.Errorf("close file storage failed: %v", err)
 		}
 	})
 
-	initEncryptedFileBenchStorage(b, store)
-
-	treeIO, err := encrypt.NewEncryptionTreeORAM[encryptedFileBucket](
-		store,
-		encryptedFileBenchKey,
-	)
-	if err != nil {
-		b.Fatalf("new encrypted tree ORAM failed: %v", err)
-	}
-
-	return pathoram.NewORAMClient(
-		treeIO,
-		pathoram.BUCKET_SIZE,
-		DefaultPositonMapOption,
-	), store.Sync
-}
-
-func initEncryptedFileBenchStorage(
-	b *testing.B,
-	store *storage.FileStorage[encrypt.BasicBucketCipher],
-) {
-	b.Helper()
-
-	enc, err := encrypt.NewEncryption[encryptedFileBucket, encrypt.BasicBucketCipher](
+	enc, err := encrypt.NewEncryption[encryptedFileBucket, encrypt.Ciphertext](
 		encryptedFileBenchKey,
 	)
 	if err != nil {
 		b.Fatalf("new encryption failed: %v", err)
 	}
 
-	for i := uint64(0); i < store.Size(); i++ {
-		cipherBucket, err := enc.Enc(emptyEncryptedFileBucket())
-		if err != nil {
-			b.Fatalf("encrypt empty bucket failed: %v", err)
-		}
-		if err := store.Write(cipherBucket, i); err != nil {
-			b.Fatalf("init file storage index=%d failed: %v", i, err)
-		}
+	store := encrypt.NewEncryptionStorage(fileStore, enc)
+	initEncryptedFileBenchStorage(b, store, fileStore.Sync)
+
+	treeIO := direct.NewDirectTreeORAM(store)
+
+	return pathoram.NewORAMClient(
+		treeIO,
+		pathoram.BUCKET_SIZE,
+		DefaultPositonMapOption,
+	), fileStore.Sync
+}
+
+func initEncryptedFileBenchStorage(
+	b *testing.B,
+	store interface {
+		storage.Storage[encryptedFileBucket]
+		Init(encryptedFileBucket) error
+	},
+	syncFile func() error,
+) {
+	b.Helper()
+
+	if err := store.Init(emptyEncryptedFileBucket()); err != nil {
+		b.Fatalf("init encrypted file storage failed: %v", err)
 	}
 
-	if err := store.Sync(); err != nil {
+	if err := syncFile(); err != nil {
 		b.Fatalf("sync initialized file storage failed: %v", err)
 	}
 }
@@ -141,7 +135,7 @@ func emptyEncryptedFileBucket() encryptedFileBucket {
 }
 
 func fileLeafCounts() []uint64 {
-	return []uint64{8, 64, 1024, 134217728}
+	return []uint64{8, 64, 1024, 32768}
 }
 
 func fileBenchStoragePath(b *testing.B) string {
