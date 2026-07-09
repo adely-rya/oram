@@ -19,32 +19,32 @@ const (
 		basicBucketCipherOverhead
 )
 
-type BasicBucketCipher struct {
+type Ciphertext struct {
 	Ciphertext []byte
 }
 
-func NewBasicBucketCipher(ciphertext []byte) BasicBucketCipher {
+func NewCiphertext(ciphertext []byte) Ciphertext {
 	out := make([]byte, len(ciphertext))
 	copy(out, ciphertext)
 
-	return BasicBucketCipher{
+	return Ciphertext{
 		Ciphertext: out,
 	}
 }
 
-func (v BasicBucketCipher) Size() uint64 {
+func (v Ciphertext) Size() uint64 {
 	return uint64(basicBucketCipherPayloadSize)
 }
 
-func (v BasicBucketCipher) Encode() ([]byte, error) {
+func (v Ciphertext) Encode() ([]byte, error) {
 	return v.Serialize()
 }
 
-func (v BasicBucketCipher) Decode(buf []byte) (storage.FileValue, error) {
-	return deserializeBasicBucketCipher(buf)
+func (v Ciphertext) Decode(buf []byte) (storage.FileValue, error) {
+	return deserializeCiphertext(buf)
 }
 
-func (v BasicBucketCipher) Serialize() ([]byte, error) {
+func (v Ciphertext) Serialize() ([]byte, error) {
 	if len(v.Ciphertext) != basicBucketCipherPayloadSize {
 		return nil, fmt.Errorf(
 			"encrypt: ciphertext size mismatch: got=%d, want=%d",
@@ -59,13 +59,13 @@ func (v BasicBucketCipher) Serialize() ([]byte, error) {
 	return out, nil
 }
 
-func (v BasicBucketCipher) Deserialize(buf []byte) (core.Serializable, error) {
-	return deserializeBasicBucketCipher(buf)
+func (v Ciphertext) Deserialize(buf []byte) (core.Serializable, error) {
+	return deserializeCiphertext(buf)
 }
 
-func deserializeBasicBucketCipher(buf []byte) (BasicBucketCipher, error) {
+func deserializeCiphertext(buf []byte) (Ciphertext, error) {
 	if len(buf) != basicBucketCipherPayloadSize {
-		return BasicBucketCipher{}, fmt.Errorf(
+		return Ciphertext{}, fmt.Errorf(
 			"encrypt: ciphertext size mismatch: got=%d, want=%d",
 			len(buf),
 			basicBucketCipherPayloadSize,
@@ -75,7 +75,7 @@ func deserializeBasicBucketCipher(buf []byte) (BasicBucketCipher, error) {
 	ciphertext := make([]byte, len(buf))
 	copy(ciphertext, buf)
 
-	return BasicBucketCipher{
+	return Ciphertext{
 		Ciphertext: ciphertext,
 	}, nil
 }

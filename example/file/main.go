@@ -5,7 +5,8 @@ import (
 	"runtime"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/io/encrypt"
+	"github.com/adely-rya/oram/encrypt"
+	"github.com/adely-rya/oram/io/direct"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
 )
@@ -21,28 +22,22 @@ var (
 type bucket = pathoram.Bucket[core.BasicData]
 
 func main() {
-	enc, err := encrypt.NewEncryption[bucket, encrypt.BasicBucketCipher](key)
+	enc, err := encrypt.NewEncryption[bucket, encrypt.Ciphertext](key)
 	check(err)
 
-	store, err := storage.NewFileStorage[encrypt.BasicBucketCipher](
+	fileStore, err := storage.NewFileStorage[encrypt.Ciphertext](
 		storagePath(),
 		2*leafCount-1,
 	)
 	check(err)
 	defer func() {
-		check(store.Close())
+		check(fileStore.Close())
 	}()
 
-	for i := uint64(0); i < store.Size(); i++ {
-		c := must(enc.Enc(emptyBucket()))
-		check(store.Write(c, i))
-	}
+	store := encrypt.NewEncryptionStorage[bucket](fileStore, enc)
+	check(store.Init(emptyBucket()))
 
-	tree, err := encrypt.NewEncryptionTreeORAM[bucket](
-		store,
-		key,
-	)
-	check(err)
+	tree := direct.NewDirectTreeORAM(store)
 
 	client := pathoram.NewORAMClient(
 		tree,
@@ -58,7 +53,7 @@ func main() {
 	_, err = client.Read(10)
 	check(err)
 
-	check(store.Sync())
+	check(fileStore.Sync())
 }
 
 func emptyBucket() bucket {
@@ -72,11 +67,6 @@ func storagePath() string {
 	}
 
 	return filepath.Join(filepath.Dir(filename), "oram.db")
-}
-
-func must[T any](v T, err error) T {
-	check(err)
-	return v
 }
 
 func check(err error) {
