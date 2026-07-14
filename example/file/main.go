@@ -5,8 +5,8 @@ import (
 	"runtime"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/encrypt"
 	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/security/encrypt"
 	"github.com/adely-rya/oram/storage"
 )
 
