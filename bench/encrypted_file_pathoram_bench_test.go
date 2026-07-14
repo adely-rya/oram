@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/encrypt"
 	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/security/encrypt"
 	"github.com/adely-rya/oram/storage"
 )
 
@@ -132,7 +132,7 @@ func emptyEncryptedFileBucket() encryptedFileBucket {
 }
 
 func fileLeafCounts() []uint64 {
-	return []uint64{8, 64, 1024, 32768}
+	return []uint64{8, 64, 1024, 32768 * 1024}
 }
 
 func fileBenchStoragePath(b *testing.B) string {
