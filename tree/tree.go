@@ -6,28 +6,28 @@ import (
 	"github.com/adely-rya/oram/core"
 )
 
-type Tree[Value any, Extension any] struct {
+type BasicTree[Value any, Extension any] struct {
 	Storage core.IO[Node[Value, Extension]]
 }
 
-func NewTree[
+func NewBasicTree[
 	Value any,
 	Extension any,
 	S core.IO[Node[Value, Extension]],
-](N uint64, init func(uint64) S) *Tree[Value, Extension] {
+](N uint64, init func(uint64) S) *BasicTree[Value, Extension] {
 	nodeCount := uint64(0)
 	if N > 0 {
 		nodeCount = 2*N - 1
 	}
 
 	storage := init(nodeCount)
-	return &Tree[Value, Extension]{
+	return &BasicTree[Value, Extension]{
 		Storage: storage,
 	}
 
 }
 
-func (t *Tree[Value, Extension]) Size() uint64 {
+func (t *BasicTree[Value, Extension]) Size() uint64 {
 	if t == nil || t.Storage == nil {
 		return 0
 	}
@@ -35,7 +35,7 @@ func (t *Tree[Value, Extension]) Size() uint64 {
 	return t.Storage.Size()
 }
 
-func (t *Tree[Value, Extension]) InnerIndex(index uint64) (uint64, error) {
+func (t *BasicTree[Value, Extension]) InnerIndex(index uint64) (uint64, error) {
 	N := t.Size()
 	if index >= N {
 		return 0, fmt.Errorf(
@@ -48,7 +48,7 @@ func (t *Tree[Value, Extension]) InnerIndex(index uint64) (uint64, error) {
 	return index, nil
 }
 
-func (t *Tree[Value, Extension]) Read(index uint64) (Value, error) {
+func (t *BasicTree[Value, Extension]) Read(index uint64) (Value, error) {
 	var zero Value
 
 	innerIndex, err := t.InnerIndex(index)
@@ -64,7 +64,7 @@ func (t *Tree[Value, Extension]) Read(index uint64) (Value, error) {
 	return node.Value, nil
 }
 
-func (t *Tree[Value, Extension]) Write(value Value, index uint64) error {
+func (t *BasicTree[Value, Extension]) Write(value Value, index uint64) error {
 	innerIndex, err := t.InnerIndex(index)
 	if err != nil {
 		return err
@@ -81,4 +81,4 @@ func (t *Tree[Value, Extension]) Write(value Value, index uint64) error {
 
 type BasicNode = Node[core.BasicData, any]
 
-type BasicTree = Tree[core.BasicData, any]
+type BasicBasicTree = BasicTree[core.BasicData, any]
