@@ -4,37 +4,27 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/security/encrypt"
-	"github.com/adely-rya/oram/storage"
 )
 
 const (
 	leafCount uint64 = 16
 )
 
-var (
-	key = []byte("0123456789abcdef0123456789abcdef")
-)
-
 type bucket = pathoram.Bucket[core.BasicData]
-type ciphertext = encrypt.Ciphertext[bucket]
 
 func main() {
-	enc, err := encrypt.NewEncryption[bucket, ciphertext](key)
-	check(err)
-
-	fileStore, err := storage.NewFileStorage[ciphertext](
+	store, err := oram.DefaultFileIO[bucket](
 		storagePath(),
 		2*leafCount-1,
 	)
 	check(err)
 	defer func() {
-		check(fileStore.Close())
+		check(store.Storage.Close())
 	}()
 
-	store := encrypt.NewEncryptIO(fileStore, enc)
 	check(store.Init(emptyBucket()))
 
 	client := pathoram.NewORAMClient(
@@ -51,7 +41,7 @@ func main() {
 	_, err = client.Read(10)
 	check(err)
 
-	check(fileStore.Sync())
+	check(store.Storage.Sync())
 }
 
 func emptyBucket() bucket {

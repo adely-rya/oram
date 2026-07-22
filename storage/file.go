@@ -64,7 +64,7 @@ func (s *FileStorage[T]) Init(value T) error {
 			return err
 		}
 		if uint64(n) != s.valueSize {
-			return err
+			return io.ErrShortWrite
 		}
 	}
 
