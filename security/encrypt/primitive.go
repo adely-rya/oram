@@ -11,16 +11,16 @@ import (
 	"github.com/adely-rya/oram/core"
 )
 
-type Encryption[T core.Serializable, U core.Serializable] interface {
+type Encryption[T Encryptable, U core.Serializable] interface {
 	Enc(T) (U, error)
 	Dec(U) (T, error)
 }
 
-type encryption[T core.Serializable, U core.Serializable] struct {
+type encryption[T Encryptable, U core.Serializable] struct {
 	gcm cipher.AEAD
 }
 
-func NewEncryption[T core.Serializable, U core.Serializable](key []byte) (Encryption[T, U], error) {
+func NewEncryption[T Encryptable, U core.Serializable](key []byte) (Encryption[T, U], error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("encrypt: new AES cipher: %w", err)
@@ -43,6 +43,18 @@ func (e *encryption[T, U]) Enc(v T) (U, error) {
 	if err != nil {
 		return zero, fmt.Errorf("encrypt: serialize: %w", err)
 	}
+
+	contentSize := v.ContentSize()
+	if uint64(len(plain)) > contentSize {
+		return zero, fmt.Errorf(
+			"encrypt: plaintext too large: got=%d, max=%d",
+			len(plain),
+			contentSize,
+		)
+	}
+	padded := make([]byte, contentSize)
+	copy(padded, plain)
+	plain = padded
 
 	nonce := make([]byte, e.gcm.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
