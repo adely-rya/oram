@@ -3,14 +3,17 @@ package batch_test
 import (
 	"testing"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/security/merkle"
 	"github.com/adely-rya/oram/security/merkle/batch"
-	"github.com/adely-rya/oram/storage"
 )
 
 func TestBufferedWrite(t *testing.T) {
-	store := storage.NewMemoryStorage[merkle.MerkleNode[core.BasicData]](3)
+	store, err := oram.DefaultMemoryIO[merkle.MerkleNode[core.BasicData]](3)
+	if err != nil {
+		t.Fatalf("new default memory IO failed: %v", err)
+	}
 	tree := batch.NewMerkleTreeIO(store, core.BasicData{})
 	initial := basicData(0x10)
 	root := basicData(0x20)

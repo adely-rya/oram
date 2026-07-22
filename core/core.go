@@ -6,4 +6,4 @@ type IO[T any] interface {
 	Size() uint64
 }
 
-type NewIO[V any] func(uint64) IO[V]
+type NewIO[V any] func(uint64) (IO[V], error)
