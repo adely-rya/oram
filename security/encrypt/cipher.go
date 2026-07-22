@@ -4,52 +4,46 @@ import (
 	"fmt"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/storage"
 )
 
 const (
-	basicBucketCipherNonceSize = 12
-	basicBucketCipherOverhead  = 16
-
-	basicBucketPlaintextSize = pathoram.BUCKET_SIZE * (16 + core.BasicDataSize)
-
-	basicBucketCipherPayloadSize = basicBucketCipherNonceSize +
-		basicBucketPlaintextSize +
-		basicBucketCipherOverhead
+	cipherNonceSize = 12
+	cipherOverhead  = 16
 )
 
-type Ciphertext struct {
+type Ciphertext[T Encryptable] struct {
 	Ciphertext []byte
 }
 
-func NewCiphertext(ciphertext []byte) Ciphertext {
+func NewCiphertext[T Encryptable](ciphertext []byte) Ciphertext[T] {
 	out := make([]byte, len(ciphertext))
 	copy(out, ciphertext)
 
-	return Ciphertext{
+	return Ciphertext[T]{
 		Ciphertext: out,
 	}
 }
 
-func (v Ciphertext) Size() uint64 {
-	return uint64(basicBucketCipherPayloadSize)
+func (v Ciphertext[T]) Size() uint64 {
+	var plaintext T
+	return plaintext.ContentSize() + cipherNonceSize + cipherOverhead
 }
 
-func (v Ciphertext) Encode() ([]byte, error) {
+func (v Ciphertext[T]) Encode() ([]byte, error) {
 	return v.Serialize()
 }
 
-func (v Ciphertext) Decode(buf []byte) (storage.FileValue, error) {
-	return deserializeCiphertext(buf)
+func (v Ciphertext[T]) Decode(buf []byte) (storage.FileValue, error) {
+	return deserializeCiphertext[T](buf)
 }
 
-func (v Ciphertext) Serialize() ([]byte, error) {
-	if len(v.Ciphertext) != basicBucketCipherPayloadSize {
+func (v Ciphertext[T]) Serialize() ([]byte, error) {
+	if uint64(len(v.Ciphertext)) != v.Size() {
 		return nil, fmt.Errorf(
 			"encrypt: ciphertext size mismatch: got=%d, want=%d",
 			len(v.Ciphertext),
-			basicBucketCipherPayloadSize,
+			v.Size(),
 		)
 	}
 
@@ -59,23 +53,24 @@ func (v Ciphertext) Serialize() ([]byte, error) {
 	return out, nil
 }
 
-func (v Ciphertext) Deserialize(buf []byte) (core.Serializable, error) {
-	return deserializeCiphertext(buf)
+func (v Ciphertext[T]) Deserialize(buf []byte) (core.Serializable, error) {
+	return deserializeCiphertext[T](buf)
 }
 
-func deserializeCiphertext(buf []byte) (Ciphertext, error) {
-	if len(buf) != basicBucketCipherPayloadSize {
-		return Ciphertext{}, fmt.Errorf(
+func deserializeCiphertext[T Encryptable](buf []byte) (Ciphertext[T], error) {
+	var zero Ciphertext[T]
+	if uint64(len(buf)) != zero.Size() {
+		return zero, fmt.Errorf(
 			"encrypt: ciphertext size mismatch: got=%d, want=%d",
 			len(buf),
-			basicBucketCipherPayloadSize,
+			zero.Size(),
 		)
 	}
 
 	ciphertext := make([]byte, len(buf))
 	copy(ciphertext, buf)
 
-	return Ciphertext{
+	return Ciphertext[T]{
 		Ciphertext: ciphertext,
 	}, nil
 }

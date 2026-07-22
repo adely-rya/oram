@@ -31,6 +31,10 @@ func (block Block[T]) Deserialize(buf []byte) (core.Serializable, error) {
 	return readBlock[T](buf)
 }
 
+func (block Block[T]) ContentSize() uint64 {
+	return serializedBlockSize
+}
+
 func (bucket Bucket[T]) Serialize() ([]byte, error) {
 	if len(bucket) != serializedBucketBlockCount {
 		return nil, fmt.Errorf(
@@ -78,6 +82,10 @@ func (bucket Bucket[T]) Deserialize(buf []byte) (core.Serializable, error) {
 	}
 
 	return out, nil
+}
+
+func (bucket Bucket[T]) ContentSize() uint64 {
+	return serializedBucketSize
 }
 
 func writeBlock[T core.Selectable](buf []byte, block Block[T]) error {
