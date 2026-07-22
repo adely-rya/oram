@@ -4,12 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/adely-rya/oram/core"
 )
 
 type FileValue interface {
 	Size() uint64
-	Encode() ([]byte, error)
-	Decode([]byte) (FileValue, error)
+	core.Serializable
 }
 
 type FileStorage[T FileValue] struct {
@@ -48,7 +49,7 @@ func (s *FileStorage[T]) Size() uint64 {
 }
 
 func (s *FileStorage[T]) Init(value T) error {
-	buf, err := value.Encode()
+	buf, err := value.Serialize()
 	if err != nil {
 		return err
 	}
@@ -86,7 +87,7 @@ func (s *FileStorage[T]) Read(index uint64) (T, error) {
 		return zero, io.ErrUnexpectedEOF
 	}
 
-	value, err := zero.Decode(buf)
+	value, err := zero.Deserialize(buf)
 	if err != nil {
 		return zero, err
 	}
@@ -99,7 +100,7 @@ func (s *FileStorage[T]) Write(value T, index uint64) error {
 		return err
 	}
 
-	buf, err := value.Encode()
+	buf, err := value.Serialize()
 	if err != nil {
 		return err
 	}
