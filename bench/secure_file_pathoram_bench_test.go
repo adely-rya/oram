@@ -16,7 +16,8 @@ import (
 var encryptedFileBenchKey = []byte("0123456789abcdef0123456789abcdef")
 
 type encryptedFileBucket = pathoram.Bucket[core.BasicData]
-type encryptedFileNode = merkle.MerkleNode[encrypt.Ciphertext]
+type encryptedFileCiphertext = encrypt.Ciphertext[encryptedFileBucket]
+type encryptedFileNode = merkle.MerkleNode[encryptedFileCiphertext]
 
 func BenchmarkEncryptedFileRead(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
@@ -94,7 +95,7 @@ func newEncryptedFileBenchClient(
 		}
 	})
 
-	enc, err := encrypt.NewEncryption[encryptedFileBucket, encrypt.Ciphertext](
+	enc, err := encrypt.NewEncryption[encryptedFileBucket, encryptedFileCiphertext](
 		encryptedFileBenchKey,
 	)
 	if err != nil {

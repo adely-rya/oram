@@ -19,12 +19,13 @@ var (
 )
 
 type bucket = pathoram.Bucket[core.BasicData]
+type ciphertext = encrypt.Ciphertext[bucket]
 
 func main() {
-	enc, err := encrypt.NewEncryption[bucket, encrypt.Ciphertext](key)
+	enc, err := encrypt.NewEncryption[bucket, ciphertext](key)
 	check(err)
 
-	fileStore, err := storage.NewFileStorage[encrypt.Ciphertext](
+	fileStore, err := storage.NewFileStorage[ciphertext](
 		storagePath(),
 		2*leafCount-1,
 	)
