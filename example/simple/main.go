@@ -1,29 +1,32 @@
 package main
 
 import (
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/storage"
-	"github.com/adely-rya/oram/tree"
 )
 
 func main() {
 	const leafCount uint64 = 16
 
-	store := tree.NewBasicTree(
-		leafCount,
-		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[core.BasicData], uint8]],
+	store, err := oram.DefaultMemoryIO[pathoram.Bucket[core.BasicData]](
+		2*leafCount - 1,
 	)
+	check(err)
+
 	client := pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
 
 	var data core.BasicData
 	data[0] = 10
 
-	if err := client.Write(data, 10); err != nil {
-		panic(err)
-	}
+	check(client.Write(data, 10))
 
-	if _, err := client.Read(10); err != nil {
+	_, err = client.Read(10)
+	check(err)
+}
+
+func check(err error) {
+	if err != nil {
 		panic(err)
 	}
 }

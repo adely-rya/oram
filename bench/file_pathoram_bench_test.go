@@ -5,19 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/security/encrypt"
-	"github.com/adely-rya/oram/security/merkle"
-	merklebatch "github.com/adely-rya/oram/security/merkle/batch"
-	"github.com/adely-rya/oram/storage"
 )
 
-var encryptedFileBenchKey = []byte("0123456789abcdef0123456789abcdef")
-
 type encryptedFileBucket = pathoram.Bucket[core.BasicData]
-type encryptedFileCiphertext = encrypt.Ciphertext[encryptedFileBucket]
-type encryptedFileNode = merkle.MerkleNode[encryptedFileCiphertext]
 
 func BenchmarkEncryptedFileRead(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
@@ -82,49 +75,31 @@ func newEncryptedFileBenchClient(
 ) (*pathoram.ORAMClient[core.BasicData, DefaultPositonMap], func() error) {
 	b.Helper()
 
-	fileStore, err := storage.NewFileStorage[encryptedFileNode](
+	store, err := oram.DefaultFileIO[encryptedFileBucket](
 		fileBenchStoragePath(b),
 		2*leaves-1,
 	)
 	if err != nil {
-		b.Fatalf("new file storage failed: %v", err)
+		b.Fatalf("new default file IO failed: %v", err)
 	}
 	b.Cleanup(func() {
-		if err := fileStore.Close(); err != nil {
-			b.Errorf("close file storage failed: %v", err)
+		if err := store.Storage.Close(); err != nil {
+			b.Errorf("close default file IO failed: %v", err)
 		}
 	})
 
-	enc, err := encrypt.NewEncryption[encryptedFileBucket, encryptedFileCiphertext](
-		encryptedFileBenchKey,
-	)
-	if err != nil {
-		b.Fatalf("new encryption failed: %v", err)
+	if err := store.Init(emptyEncryptedFileBucket()); err != nil {
+		b.Fatalf("init default file IO failed: %v", err)
 	}
-
-	authenticatedStore := merklebatch.NewMerkleTreeIO(
-		fileStore,
-		core.BasicData{},
-	)
-
-	emptyCiphertext, err := enc.Enc(emptyEncryptedFileBucket())
-	if err != nil {
-		b.Fatalf("encrypt empty bucket failed: %v", err)
+	if err := store.Storage.Sync(); err != nil {
+		b.Fatalf("sync initialized default file IO failed: %v", err)
 	}
-	if err := authenticatedStore.Init(emptyCiphertext); err != nil {
-		b.Fatalf("init authenticated file storage failed: %v", err)
-	}
-	if err := fileStore.Sync(); err != nil {
-		b.Fatalf("sync initialized file storage failed: %v", err)
-	}
-
-	store := encrypt.NewEncryptIO(authenticatedStore, enc)
 
 	return pathoram.NewORAMClient(
 		store,
 		pathoram.BUCKET_SIZE,
 		DefaultPositonMapOption,
-	), fileStore.Sync
+	), store.Storage.Sync
 }
 
 func emptyEncryptedFileBucket() encryptedFileBucket {

@@ -4,14 +4,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
 	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
-	"github.com/adely-rya/oram/tree"
 
 	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
 	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
-	"github.com/adely-rya/oram/storage"
 )
 
 var DefaultPositonMapOption = pathoram.OptionCTPositionMap
@@ -81,10 +80,13 @@ func TestZeroValue(t *testing.T) {
 func newClient[T core.Selectable](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
-	store := tree.NewBasicTree(
-		8,
-		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
+	const leafCount uint64 = 8
+	store, err := oram.DefaultMemoryIO[pathoram.Bucket[T]](
+		2*leafCount - 1,
 	)
+	if err != nil {
+		t.Fatalf("new default memory IO failed: %v", err)
+	}
 
 	return pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }
