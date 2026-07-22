@@ -10,7 +10,7 @@ import (
 func main() {
 	const leafCount uint64 = 16
 
-	store := tree.NewTree(
+	store := tree.NewBasicTree(
 		leafCount,
 		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[core.BasicData], uint8]],
 	)

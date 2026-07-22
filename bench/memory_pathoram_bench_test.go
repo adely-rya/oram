@@ -72,7 +72,7 @@ func BenchmarkWrite(b *testing.B) {
 func newBenchClient[T core.Selectable](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
-	store := tree.NewTree(
+	store := tree.NewBasicTree(
 		leaves,
 		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
 	)

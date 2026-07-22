@@ -81,7 +81,7 @@ func TestZeroValue(t *testing.T) {
 func newClient[T core.Selectable](t *testing.T) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	t.Helper()
 
-	store := tree.NewTree(
+	store := tree.NewBasicTree(
 		8,
 		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
 	)
