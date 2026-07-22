@@ -6,12 +6,12 @@ import (
 	"github.com/adely-rya/oram/core"
 )
 
-type EncryptIO[T core.Serializable, U core.Serializable, S core.IO[U]] struct {
+type EncryptIO[T Encryptable, U core.Serializable, S core.IO[U]] struct {
 	Storage    S
 	Encryption Encryption[T, U]
 }
 
-func NewEncryptIO[T core.Serializable, U core.Serializable, S core.IO[U]](
+func NewEncryptIO[T Encryptable, U core.Serializable, S core.IO[U]](
 	storage S,
 	encryption Encryption[T, U],
 ) *EncryptIO[T, U, S] {

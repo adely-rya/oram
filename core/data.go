@@ -100,3 +100,7 @@ func (data BasicData) Deserialize(buf []byte) (Serializable, error) {
 	copy(out[:], buf)
 	return out, nil
 }
+
+func (data BasicData) ContentSize() uint64 {
+	return BasicDataSize
+}
