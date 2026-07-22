@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/storage"
-	"github.com/adely-rya/oram/tree"
 
 	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
 	ct_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/constant-time"
@@ -72,10 +71,12 @@ func BenchmarkWrite(b *testing.B) {
 func newBenchClient[T core.Selectable](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, DefaultPositonMap] {
 	b.Helper()
 
-	store := tree.NewBasicTree(
-		leaves,
-		storage.NewMemoryStorage[tree.Node[pathoram.Bucket[T], uint8]],
+	store, err := oram.DefaultMemoryIO[pathoram.Bucket[T]](
+		2*leaves - 1,
 	)
+	if err != nil {
+		b.Fatalf("new default memory IO failed: %v", err)
+	}
 
 	return pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, DefaultPositonMapOption)
 }

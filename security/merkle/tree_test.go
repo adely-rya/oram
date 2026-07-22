@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/security/merkle"
-	"github.com/adely-rya/oram/storage"
 )
 
 func TestReadWrite(t *testing.T) {
@@ -48,14 +48,17 @@ func newMerkleTree(
 	initial core.BasicData,
 ) (
 	*merkle.MerkleTreeIO[
-		*storage.MemoryStorage[merkle.MerkleNode[core.BasicData]],
+		core.IO[merkle.MerkleNode[core.BasicData]],
 		core.BasicData,
 	],
-	*storage.MemoryStorage[merkle.MerkleNode[core.BasicData]],
+	core.IO[merkle.MerkleNode[core.BasicData]],
 ) {
 	t.Helper()
 
-	store := storage.NewMemoryStorage[merkle.MerkleNode[core.BasicData]](3)
+	store, err := oram.DefaultMemoryIO[merkle.MerkleNode[core.BasicData]](3)
+	if err != nil {
+		t.Fatalf("new default memory IO failed: %v", err)
+	}
 	tree := merkle.NewMerkleTreeIO(store, core.BasicData{})
 	if err := tree.Init(initial); err != nil {
 		t.Fatalf("init failed: %v", err)
