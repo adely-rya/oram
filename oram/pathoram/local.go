@@ -6,11 +6,11 @@ import (
 	"github.com/adely-rya/oram/security/linearscan"
 )
 
-var DefaultBucketSize = 4
+const DefaultBucketSize = BUCKET_SIZE
 
-func Default[T core.Selectable](
+func Default[T core.Selectable[T]](
 	store core.IO[Bucket[T]],
-	positions core.IO[PositionEntry],
+	positions PositionStorage,
 ) *ORAMClient[T] {
 	server := NewServer(store)
 	positionMap := NewPositionMap(positions)
@@ -19,7 +19,7 @@ func Default[T core.Selectable](
 }
 
 // Due to being constant time algorithm, it takes a lot of time for accesing data.
-func DefaultInMemory[T core.Selectable](max uint64) (*ORAMClient[T], error) {
+func DefaultInMemory[T core.Selectable[T]](max uint64) (*ORAMClient[T], error) {
 	size := 2*max - 1
 	store, err := oram.DefaultMemoryIO[Bucket[T]](
 		size,
@@ -29,17 +29,21 @@ func DefaultInMemory[T core.Selectable](max uint64) (*ORAMClient[T], error) {
 		return nil, err
 	}
 
-	positions, err := oram.DefaultMemoryIO[PositionEntry](
-		size,
-	)
+	if err := initBuckets(store); err != nil {
+		return nil, err
+	}
 
+	positions, err := oram.DefaultMemoryIO[PositionEntry](max)
+	if err != nil {
+		return nil, err
+	}
 	ctPositions := linearscan.New(positions)
 
 	return Default(store, ctPositions), nil
 }
 
 // Due to being constant time algorithm, it takes a lot of time for accesing data.
-func DefaultOnFile[T core.Selectable](max uint64, storeName, positionsName string) (*ORAMClient[T], error) {
+func DefaultOnFile[T core.Selectable[T]](max uint64, storeName, positionsName string) (*ORAMClient[T], error) {
 	size := 2*max - 1
 
 	store, err := oram.DefaultFileIO[Bucket[T]](storeName, size)
@@ -47,7 +51,7 @@ func DefaultOnFile[T core.Selectable](max uint64, storeName, positionsName strin
 		return nil, err
 	}
 
-	positions, err := oram.DefaultFileIO[PositionEntry](positionsName, size)
+	positions, err := oram.DefaultFileIO[PositionEntry](positionsName, max)
 	if err != nil {
 		return nil, err
 	}
@@ -63,4 +67,14 @@ func DefaultOnFile[T core.Selectable](max uint64, storeName, positionsName strin
 	ctPositions := linearscan.New(positions)
 
 	return Default(store, ctPositions), nil
+}
+
+func initBuckets[T core.Selectable[T]](store core.IO[Bucket[T]]) error {
+	empty := make(Bucket[T], BUCKET_SIZE)
+	for i := uint64(0); i < store.Size(); i++ {
+		if err := store.Write(empty, i); err != nil {
+			return err
+		}
+	}
+	return nil
 }
