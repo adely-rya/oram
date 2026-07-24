@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	serializedBlockHeaderSize = 16
+	serializedBlockHeaderSize = 24
 	serializedBlockDataSize   = core.BasicDataSize
 
 	serializedBucketBlockCount = BUCKET_SIZE
@@ -88,7 +88,7 @@ func (bucket Bucket[T]) ContentSize() uint64 {
 	return serializedBucketSize
 }
 
-func writeBlock[T core.Selectable](buf []byte, block Block[T]) error {
+func writeBlock[T core.Selectable[T]](buf []byte, block Block[T]) error {
 	if len(buf) != serializedBlockSize {
 		return fmt.Errorf(
 			"pathoram: serialized block buffer size mismatch: got=%d, want=%d",
@@ -116,13 +116,14 @@ func writeBlock[T core.Selectable](buf []byte, block Block[T]) error {
 	}
 
 	binary.LittleEndian.PutUint64(buf[:8], block.ID)
-	binary.LittleEndian.PutUint64(buf[8:16], uint64(int64(block.Valid)))
+	binary.LittleEndian.PutUint64(buf[8:16], block.Leaf)
+	binary.LittleEndian.PutUint64(buf[16:24], uint64(int64(block.Valid)))
 	copy(buf[serializedBlockHeaderSize:], serializedData)
 
 	return nil
 }
 
-func readBlock[T core.Selectable](buf []byte) (Block[T], error) {
+func readBlock[T core.Selectable[T]](buf []byte) (Block[T], error) {
 	if len(buf) != serializedBlockSize {
 		return Block[T]{}, fmt.Errorf(
 			"pathoram: serialized block size mismatch: got=%d, want=%d",
@@ -154,7 +155,8 @@ func readBlock[T core.Selectable](buf []byte) (Block[T], error) {
 
 	return Block[T]{
 		ID:    binary.LittleEndian.Uint64(buf[:8]),
-		Valid: int(int64(binary.LittleEndian.Uint64(buf[8:16]))),
+		Leaf:  binary.LittleEndian.Uint64(buf[8:16]),
+		Valid: int(int64(binary.LittleEndian.Uint64(buf[16:24]))),
 		Data:  typedData,
 	}, nil
 }

@@ -7,21 +7,17 @@ import (
 	"github.com/adely-rya/oram/utils"
 )
 
-type Stash[T core.Selectable] struct {
+type Stash[T core.Selectable[T]] struct {
 	blocks []Block[T]
-	leaves []uint64
-	found  []int
 }
 
-func NewStash[T core.Selectable](maxBlocks uint64) Stash[T] {
+func NewStash[T core.Selectable[T]](maxBlocks uint64) Stash[T] {
 	if maxBlocks <= 0 {
 		panic("pathoram: maxBlocks must be positive")
 	}
 
 	return Stash[T]{
 		blocks: make([]Block[T], maxBlocks),
-		leaves: make([]uint64, maxBlocks),
-		found:  make([]int, maxBlocks),
 	}
 }
 
@@ -56,7 +52,7 @@ func (stash *Stash[T]) Get(index uint64) (T, int) {
 			utils.CtEqUint64(block.ID, index) &
 			utils.CtNot(found)
 
-		out = selectData(out, block.Data, match)
+		out = core.Select(out, block.Data, match)
 		found |= match
 	}
 
@@ -104,8 +100,7 @@ func (stash *Stash[T]) EvictToPath(
 	leaf uint64,
 	pathLen int,
 	bucketSize int,
-	positionMap *PositionMap,
-) ([]Bucket[T], error) {
+) []Bucket[T] {
 	path := make([]Bucket[T], pathLen)
 	blocks := make([]Block[T], pathLen*bucketSize)
 	used := make([]int, bucketSize)
@@ -113,15 +108,6 @@ func (stash *Stash[T]) EvictToPath(
 	for depth := 0; depth < pathLen; depth++ {
 		start := depth * bucketSize
 		path[depth] = blocks[start : start+bucketSize]
-	}
-
-	for i := 0; i < len(stash.blocks); i++ {
-		entry, err := positionMap.ReadOrEmpty(stash.blocks[i].ID)
-		if err != nil {
-			return nil, err
-		}
-
-		stash.leaves[i], stash.found[i] = entry.Leaf, entry.Valid
 	}
 
 	for depth := pathLen - 1; depth >= 0; depth-- {
@@ -135,9 +121,9 @@ func (stash *Stash[T]) EvictToPath(
 		for i := 0; i < len(stash.blocks); i++ {
 			current := stash.blocks[i]
 
-			blockLeaf := stash.leaves[i]
+			blockLeaf := current.Leaf
 			prefixMatch := utils.CtEqUint64(blockLeaf>>shift, leaf>>shift)
-			onPath := stash.found[i] & (isRoot | (utils.CtNot(isRoot) & prefixMatch))
+			onPath := isRoot | (utils.CtNot(isRoot) & prefixMatch)
 
 			eligible := current.Valid & onPath
 			placed := 0
@@ -157,5 +143,5 @@ func (stash *Stash[T]) EvictToPath(
 		}
 	}
 
-	return path, nil
+	return path
 }
