@@ -1,4 +1,4 @@
-package pathoram_test
+package bench
 
 import (
 	"fmt"
@@ -6,11 +6,14 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/oram/pathoram/recursive"
 )
 
 var sink core.BasicData
 
-func BenchmarkRead(b *testing.B) {
+const positionMapCount = 1
+
+func BenchmarkReadInMemory(b *testing.B) {
 	for _, leaves := range leafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
 			client := newBenchClient[core.BasicData](b, leaves)
@@ -32,7 +35,7 @@ func BenchmarkRead(b *testing.B) {
 	}
 }
 
-func BenchmarkWrite(b *testing.B) {
+func BenchmarkWriteInMemory(b *testing.B) {
 	for _, leaves := range leafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
 			client := newBenchClient[core.BasicData](b, leaves)
@@ -61,10 +64,10 @@ func BenchmarkWrite(b *testing.B) {
 func newBenchClient[T core.Selectable](
 	b *testing.B,
 	leaves uint64,
-) *pathoram.ORAMClient[T] {
+) *recursive.ORAMClient[T, core.IO[pathoram.PositionEntry]] {
 	b.Helper()
 
-	client, err := pathoram.DefaultInMemory[T](leaves)
+	client, err := recursive.DefaultInMemory[T](leaves, positionMapCount)
 	if err != nil {
 		b.Fatalf("new default in-memory client failed: %v", err)
 	}
@@ -90,7 +93,10 @@ func blockCount(leaves uint64) int {
 
 func seedBlocks(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData],
+	client *recursive.ORAMClient[
+		core.BasicData,
+		core.IO[pathoram.PositionEntry],
+	],
 	n int,
 ) {
 	b.Helper()
@@ -104,7 +110,10 @@ func seedBlocks(
 
 func assertReadBench(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData],
+	client *recursive.ORAMClient[
+		core.BasicData,
+		core.IO[pathoram.PositionEntry],
+	],
 	index uint64,
 	want core.BasicData,
 ) {

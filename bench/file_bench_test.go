@@ -1,4 +1,4 @@
-package pathoram_test
+package bench
 
 import (
 	"fmt"
@@ -7,12 +7,13 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/oram/pathoram/recursive"
 	"github.com/adely-rya/oram/security/encrypt"
 	"github.com/adely-rya/oram/security/linearscan"
 	"github.com/adely-rya/oram/storage"
 )
 
-func BenchmarkEncryptedFileRead(b *testing.B) {
+func BenchmarkReadOnFile(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
 			client, syncFiles := newEncryptedFileBenchClient(b, leaves)
@@ -40,7 +41,7 @@ func BenchmarkEncryptedFileRead(b *testing.B) {
 	}
 }
 
-func BenchmarkEncryptedFileWrite(b *testing.B) {
+func BenchmarkWriteOnFile(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
 			client, syncFiles := newEncryptedFileBenchClient(b, leaves)
@@ -72,13 +73,25 @@ func BenchmarkEncryptedFileWrite(b *testing.B) {
 func newEncryptedFileBenchClient(
 	b *testing.B,
 	leaves uint64,
-) (*pathoram.ORAMClient[core.BasicData], func() error) {
+) (*recursive.ORAMClient[
+	core.BasicData,
+	core.IO[pathoram.PositionEntry],
+], func() error) {
 	b.Helper()
 
 	directory := b.TempDir()
-	client, err := pathoram.DefaultOnFile[core.BasicData](
+	positionStoreNames := make([]string, positionMapCount)
+	for i := range positionStoreNames {
+		positionStoreNames[i] = filepath.Join(
+			directory,
+			fmt.Sprintf("position-level-%d.db", i),
+		)
+	}
+
+	client, err := recursive.DefaultOnFile[core.BasicData](
 		leaves,
-		filepath.Join(directory, "oram.db"),
+		filepath.Join(directory, "recursive-oram.db"),
+		positionStoreNames,
 		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
@@ -86,14 +99,31 @@ func newEncryptedFileBenchClient(
 	}
 
 	store := encryptedFileStorage[pathoram.Bucket[core.BasicData]](
-		client.Server.Storage,
+		client.Client.Server.Storage,
 	)
+	positionStores := make(
+		[]*storage.FileStorage[encrypt.Ciphertext[pathoram.Bucket[pathoram.PositionEntry]]],
+		positionMapCount,
+	)
+	for i := range positionStores {
+		positionClient := client.PositionMaps[i].Storage.(*pathoram.ORAMClient[pathoram.PositionEntry])
+		positionStores[i] = encryptedFileStorage[pathoram.Bucket[pathoram.PositionEntry]](positionClient.Server.Storage)
+	}
 	positions := linearScanEncryptedFileStorage[pathoram.PositionEntry](
-		client.PositionMap.Storage,
+		client.PositionMaps[len(client.PositionMaps)-1].Storage,
 	)
 	b.Cleanup(func() {
 		if err := store.Close(); err != nil {
 			b.Errorf("close default file storage failed: %v", err)
+		}
+		for i := range positionStores {
+			if err := positionStores[i].Close(); err != nil {
+				b.Errorf(
+					"close default position level %d storage failed: %v",
+					i,
+					err,
+				)
+			}
 		}
 		if err := positions.Close(); err != nil {
 			b.Errorf("close default positions storage failed: %v", err)
@@ -103,6 +133,11 @@ func newEncryptedFileBenchClient(
 	syncFiles := func() error {
 		if err := store.Sync(); err != nil {
 			return err
+		}
+		for i := range positionStores {
+			if err := positionStores[i].Sync(); err != nil {
+				return err
+			}
 		}
 		return positions.Sync()
 	}
