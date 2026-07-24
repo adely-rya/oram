@@ -80,6 +80,7 @@ func (block PositionBlock) Swap(
 	return previous, updated
 }
 
+
 func (block PositionBlock) Serialize() ([]byte, error) {
 	buf := make([]byte, serializedPositionBlockSize)
 	for i := 0; i < PositionEntriesPerBlock; i++ {
