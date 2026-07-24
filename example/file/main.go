@@ -27,10 +27,8 @@ func main() {
 
 	check(store.Init(emptyBucket()))
 
-	client := pathoram.NewORAMClient(
+	client := pathoram.Default(
 		store,
-		pathoram.BUCKET_SIZE,
-		pathoram.OptionNDAPositionMap,
 	)
 
 	var data core.BasicData
