@@ -104,10 +104,8 @@ func TestDefaultFileIOWithPathORAM(t *testing.T) {
 		t.Fatalf("Init() error = %v", err)
 	}
 
-	client := pathoram.NewORAMClient(
+	client := pathoram.Default(
 		store,
-		pathoram.BUCKET_SIZE,
-		pathoram.OptionCTPositionMap,
 	)
 	want := defaultIOData(0x30)
 	if err := client.Write(want, 3); err != nil {
