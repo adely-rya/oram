@@ -1,4 +1,22 @@
 # oram
-A library of Oblivious RAM (e.g., Path ORAM, Ring ORAM)
+A library of Oblivious RAM (e.g., Path ORAM)
 
 [![Go](https://github.com/akakou/oram/actions/workflows/go.yml/badge.svg)](https://github.com/akakou/oram/actions/workflows/go.yml)
+
+## Goal
+
+- **Security:** Constant-time implementation
+- **Polymorphism:** Support for a wide range of use cases with a simple implementation
+
+## Test
+
+```sh
+go test
+```
+
+## Benchmark
+
+```sh
+cd bench
+go test -bench . -benchtime 5x
+```
