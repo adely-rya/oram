@@ -83,12 +83,10 @@ func TestDefaultFileIO(t *testing.T) {
 }
 
 func TestDefaultInMemoryWithRecursiveORAM(t *testing.T) {
-	const leafCount uint64 = 8
-	const positionMapCount = 1
+	const leafCount uint64 = 128
 
 	client, err := recursive.DefaultInMemory[core.BasicData](
 		leafCount,
-		positionMapCount,
 	)
 	if err != nil {
 		t.Fatalf("DefaultInMemory() error = %v", err)
@@ -98,15 +96,12 @@ func TestDefaultInMemoryWithRecursiveORAM(t *testing.T) {
 }
 
 func TestDefaultOnFileWithRecursiveORAM(t *testing.T) {
-	const leafCount uint64 = 8
+	const leafCount uint64 = 128
 
 	directory := t.TempDir()
 	client, err := recursive.DefaultOnFile[core.BasicData](
 		leafCount,
 		filepath.Join(directory, "recursive-oram.db"),
-		[]string{
-			filepath.Join(directory, "position-level-0.db"),
-		},
 		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
