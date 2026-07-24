@@ -9,14 +9,11 @@ import (
 )
 
 func main() {
-	const leafCount uint64 = 16
+	const leafCount uint64 = 128
 
 	client, err := recursive.DefaultOnFile[core.BasicData](
 		leafCount,
 		databasePath("recursive-oram.db"),
-		[]string{
-			databasePath("position-level-0.db"),
-		},
 		databasePath("positions.db"),
 	)
 	check(err)
