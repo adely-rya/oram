@@ -13,48 +13,34 @@ import (
 )
 
 const SECURITY_BITS = 128
-const BUCKET_SIZE = 4
+
+// The 14*0.6^R stash-overflow bound used below is proven for Z=5.
+const BUCKET_SIZE = 5
 
 var ErrBlockNotFound = errors.New("pathoram: block not found")
+var ErrStashOverflow = errors.New("pathoram: stash overflow")
 
-type Block[T core.Selectable] struct {
+type Block[T core.Selectable[T]] struct {
 	ID    uint64
+	Leaf  uint64
 	Data  T
 	Valid int
 }
 
-type Bucket[T core.Selectable] []Block[T]
+type Bucket[T core.Selectable[T]] []Block[T]
 
 func (block Block[T]) Select(candidate Block[T], condition int) Block[T] {
 	id := utils.CtSelect64(condition, candidate.ID, block.ID)
+	leaf := utils.CtSelect64(condition, candidate.Leaf, block.Leaf)
 	valid := subtle.ConstantTimeSelect(condition, candidate.Valid, block.Valid)
-	data := selectData(block.Data, candidate.Data, condition)
+	data := core.Select(block.Data, candidate.Data, condition)
 
 	return Block[T]{
 		ID:    id,
+		Leaf:  leaf,
 		Data:  data,
 		Valid: valid,
 	}
-}
-
-func selectData[T core.Selectable](oldValue T, newValue T, condition int) T {
-	if oldData, ok := any(oldValue).(core.BasicData); ok {
-		newData := any(newValue).(core.BasicData)
-		var out core.BasicData
-		condition = subtle.ConstantTimeEq(int32(condition), 1)
-
-		for i := 0; i < core.BasicDataSize; i++ {
-			out[i] = uint8(subtle.ConstantTimeSelect(
-				condition,
-				int(newData[i]),
-				int(oldData[i]),
-			))
-		}
-
-		return any(out).(T)
-	}
-
-	return oldValue.Select(newValue, condition).(T)
 }
 
 func randLeaf(leafCount uint64) (uint64, error) {
@@ -66,16 +52,16 @@ func randLeaf(leafCount uint64) (uint64, error) {
 	return binary.LittleEndian.Uint64(buf[:]) & (leafCount - 1), nil
 }
 
-type ORAMClient[T core.Selectable] struct {
+type ORAMClient[T core.Selectable[T]] struct {
 	Stash       Stash[T]
-	PositionMap *PositionMap
+	PositionMap PositionMapAccess
 	Server      ORAMServer[Bucket[T], core.IO[Bucket[T]]]
 	BucketSize  int
 }
 
-func NewClient[T core.Selectable](
+func NewClient[T core.Selectable[T]](
 	server ORAMServer[Bucket[T], core.IO[Bucket[T]]],
-	positionMap *PositionMap,
+	positionMap PositionMapAccess,
 	bucketSize int,
 ) *ORAMClient[T] {
 	if bucketSize <= 0 {
@@ -119,67 +105,77 @@ func (oram *ORAMClient[T]) Size() uint64 {
 }
 
 func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, int, error) {
+	return oram.access(index, writeValue, nil)
+}
+
+// AccessUpdate performs one ORAM access and invokes update exactly once.
+// update must not make secret-dependent memory accesses.
+func (oram *ORAMClient[T]) AccessUpdate(
+	index uint64,
+	update func(T) T,
+) (T, int, error) {
+	return oram.access(index, nil, update)
+}
+
+func (oram *ORAMClient[T]) access(
+	index uint64,
+	writeValue *T,
+	update func(T) T,
+) (T, int, error) {
 	var zero T
 	leafCount := oram.Server.LeafCount()
-
-	position, err := oram.PositionMap.ReadOrEmpty(index)
-	if err != nil {
-		return zero, 0, err
-	}
-
-	leaf := position.Leaf
-	if position.Valid == 0 {
-		var err error
-		leaf, err = randLeaf(leafCount)
-		if err != nil {
-			return zero, 0, err
-		}
-
-		if err := oram.PositionMap.Write(PositionEntry{
-			Leaf:  leaf,
-			Valid: 1,
-		}, index); err != nil {
-			return zero, 0, err
-		}
-	}
-
-	path, err := oram.Server.ReadPath(leaf)
-	if err != nil {
-		return zero, 0, err
-	}
-	oram.Stash.AddPath(path, oram.BucketSize)
 
 	nextLeaf, err := randLeaf(leafCount)
 	if err != nil {
 		return zero, 0, err
 	}
-	if err := oram.PositionMap.Write(PositionEntry{
-		Leaf:  nextLeaf,
-		Valid: 1,
-	}, index); err != nil {
-		return zero, 0, err
-	}
 
-	value, ok := oram.Stash.Get(index)
-
-	if writeValue != nil {
-		value, ok = *writeValue, 1
-		oram.Stash.Put(Block[T]{
-			ID:    index,
-			Data:  *writeValue,
-			Valid: 1,
-		})
-	}
-
-	writePath, err := oram.Stash.EvictToPath(
-		leaf,
-		len(path),
-		oram.BucketSize,
-		oram.PositionMap,
-	)
+	fallbackLeaf, err := randLeaf(leafCount)
 	if err != nil {
 		return zero, 0, err
 	}
+
+	position, err := oram.PositionMap.Swap(PositionEntry{
+		Leaf:  nextLeaf,
+		Valid: 1,
+	}, index)
+	if err != nil {
+		return zero, 0, err
+	}
+
+	leaf := utils.CtSelect64(position.Valid, position.Leaf, fallbackLeaf)
+	path, err := oram.Server.ReadPath(leaf)
+	if err != nil {
+		return zero, 0, err
+	}
+	if oram.Stash.AddPath(path, oram.BucketSize) == 0 {
+		return zero, 0, ErrStashOverflow
+	}
+
+	value, ok := oram.Stash.Get(index)
+	storedValue := value
+	storedValid := ok
+
+	if writeValue != nil {
+		storedValue, storedValid = *writeValue, 1
+	}
+	if update != nil {
+		storedValue, storedValid = update(value), 1
+	}
+	if oram.Stash.Put(Block[T]{
+		ID:    index,
+		Leaf:  nextLeaf,
+		Data:  storedValue,
+		Valid: storedValid,
+	}) == 0 {
+		return zero, 0, ErrStashOverflow
+	}
+
+	writePath := oram.Stash.EvictToPath(
+		leaf,
+		len(path),
+		oram.BucketSize,
+	)
 	if err := oram.Server.WritePath(writePath, leaf); err != nil {
 		return zero, 0, err
 	}

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/oram/pathoram/recursive"
 )
 
@@ -61,10 +60,10 @@ func BenchmarkWriteInMemory(b *testing.B) {
 	}
 }
 
-func newBenchClient[T core.Selectable](
+func newBenchClient[T core.Selectable[T]](
 	b *testing.B,
 	leaves uint64,
-) *recursive.ORAMClient[T, core.IO[pathoram.PositionEntry]] {
+) *recursive.ORAMClient[T] {
 	b.Helper()
 
 	client, err := recursive.DefaultInMemory[T](leaves, positionMapCount)
@@ -76,7 +75,7 @@ func newBenchClient[T core.Selectable](
 }
 
 func leafCounts() []uint64 {
-	return []uint64{8, 64, 1024, 134217728}
+	return []uint64{8, 64, 1024, 32768}
 }
 
 func blockCount(leaves uint64) int {
@@ -93,10 +92,7 @@ func blockCount(leaves uint64) int {
 
 func seedBlocks(
 	b *testing.B,
-	client *recursive.ORAMClient[
-		core.BasicData,
-		core.IO[pathoram.PositionEntry],
-	],
+	client *recursive.ORAMClient[core.BasicData],
 	n int,
 ) {
 	b.Helper()
@@ -110,10 +106,7 @@ func seedBlocks(
 
 func assertReadBench(
 	b *testing.B,
-	client *recursive.ORAMClient[
-		core.BasicData,
-		core.IO[pathoram.PositionEntry],
-	],
+	client *recursive.ORAMClient[core.BasicData],
 	index uint64,
 	want core.BasicData,
 ) {

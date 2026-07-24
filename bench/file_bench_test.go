@@ -73,10 +73,7 @@ func BenchmarkWriteOnFile(b *testing.B) {
 func newEncryptedFileBenchClient(
 	b *testing.B,
 	leaves uint64,
-) (*recursive.ORAMClient[
-	core.BasicData,
-	core.IO[pathoram.PositionEntry],
-], func() error) {
+) (*recursive.ORAMClient[core.BasicData], func() error) {
 	b.Helper()
 
 	directory := b.TempDir()
@@ -102,15 +99,15 @@ func newEncryptedFileBenchClient(
 		client.Client.Server.Storage,
 	)
 	positionStores := make(
-		[]*storage.FileStorage[encrypt.Ciphertext[pathoram.Bucket[pathoram.PositionEntry]]],
+		[]*storage.FileStorage[encrypt.Ciphertext[pathoram.Bucket[pathoram.PositionBlock]]],
 		positionMapCount,
 	)
 	for i := range positionStores {
-		positionClient := client.PositionMaps[i].Storage.(*pathoram.ORAMClient[pathoram.PositionEntry])
-		positionStores[i] = encryptedFileStorage[pathoram.Bucket[pathoram.PositionEntry]](positionClient.Server.Storage)
+		positionClient := client.PositionClients[i]
+		positionStores[i] = encryptedFileStorage[pathoram.Bucket[pathoram.PositionBlock]](positionClient.Server.Storage)
 	}
 	positions := linearScanEncryptedFileStorage[pathoram.PositionEntry](
-		client.PositionMaps[len(client.PositionMaps)-1].Storage,
+		client.BottomPositionMap.Storage,
 	)
 	b.Cleanup(func() {
 		if err := store.Close(); err != nil {
@@ -162,7 +159,7 @@ func encryptedFileStorage[T encrypt.Encryptable](
 
 func linearScanEncryptedFileStorage[T interface {
 	encrypt.Encryptable
-	core.Selectable
+	core.Selectable[T]
 }](
 	io core.IO[T],
 ) *storage.FileStorage[encrypt.Ciphertext[T]] {
@@ -179,5 +176,5 @@ func linearScanEncryptedFileStorage[T interface {
 }
 
 func fileLeafCounts() []uint64 {
-	return []uint64{8, 64, 1024, 32768}
+	return []uint64{8, 64, 1024, 32768, 1048576}
 }
