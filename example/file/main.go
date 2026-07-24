@@ -5,15 +5,18 @@ import (
 	"runtime"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/oram/pathoram/recursive"
 )
 
 func main() {
 	const leafCount uint64 = 16
 
-	client, err := pathoram.DefaultOnFile[core.BasicData](
+	client, err := recursive.DefaultOnFile[core.BasicData](
 		leafCount,
-		databasePath("oram.db"),
+		databasePath("recursive-oram.db"),
+		[]string{
+			databasePath("position-level-0.db"),
+		},
 		databasePath("positions.db"),
 	)
 	check(err)
