@@ -17,8 +17,9 @@ type Ordered interface {
 	Less(Ordered) int
 }
 
-type Selectable interface {
-	Select(Selectable, int) Selectable
+type Selectable[T any] interface {
+	// Select must use a memory-access pattern independent of condition and values.
+	Select(T, int) T
 }
 
 func Cmp[V Comparable](base, another V) int {
@@ -31,9 +32,8 @@ func Less[V Ordered](base, another V) int {
 	return result
 }
 
-func Select[V Selectable](base, candidate V, condition int) V {
-	result := base.Select(candidate, condition)
-	return result.(V)
+func Select[V Selectable[V]](base, candidate V, condition int) V {
+	return base.Select(candidate, condition)
 }
 
 func (base BasicData) Cmp(another Comparable) int {
@@ -64,15 +64,14 @@ func (base BasicData) Less(another Ordered) int {
 	return less
 }
 
-func (data BasicData) Select(candidate Selectable, condition int) Selectable {
-	candidateData := candidate.(BasicData)
+func (data BasicData) Select(candidate BasicData, condition int) BasicData {
 	result := BasicData{}
 	condition = subtle.ConstantTimeEq(int32(condition), 1)
 
 	for i := 0; i < BasicDataSize; i++ {
 		result[i] = uint8(subtle.ConstantTimeSelect(
 			condition,
-			int(candidateData[i]),
+			int(candidate[i]),
 			int(data[i]),
 		))
 	}

@@ -8,7 +8,7 @@ import (
 
 	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/oram/pathoram/recursive"
 )
 
 var _ core.NewIO[core.BasicData] = oram.DefaultMemoryIO[core.BasicData]
@@ -82,36 +82,46 @@ func TestDefaultFileIO(t *testing.T) {
 	}
 }
 
-func TestDefaultInMemoryWithPathORAM(t *testing.T) {
+func TestDefaultInMemoryWithRecursiveORAM(t *testing.T) {
 	const leafCount uint64 = 8
+	const positionMapCount = 1
 
-	client, err := pathoram.DefaultInMemory[core.BasicData](leafCount)
+	client, err := recursive.DefaultInMemory[core.BasicData](
+		leafCount,
+		positionMapCount,
+	)
 	if err != nil {
 		t.Fatalf("DefaultInMemory() error = %v", err)
 	}
 
-	testDefaultPathORAM(t, client)
+	testDefaultRecursiveORAM(t, client)
 }
 
-func TestDefaultOnFileWithPathORAM(t *testing.T) {
+func TestDefaultOnFileWithRecursiveORAM(t *testing.T) {
 	const leafCount uint64 = 8
 
 	directory := t.TempDir()
-	client, err := pathoram.DefaultOnFile[core.BasicData](
+	client, err := recursive.DefaultOnFile[core.BasicData](
 		leafCount,
-		filepath.Join(directory, "path-oram.db"),
+		filepath.Join(directory, "recursive-oram.db"),
+		[]string{
+			filepath.Join(directory, "position-level-0.db"),
+		},
 		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
 		t.Fatalf("DefaultOnFile() error = %v", err)
 	}
 
-	testDefaultPathORAM(t, client)
+	testDefaultRecursiveORAM(t, client)
 }
 
-func testDefaultPathORAM(
+func testDefaultRecursiveORAM(
 	t *testing.T,
-	client *pathoram.ORAMClient[core.BasicData],
+	client interface {
+		Read(uint64) (core.BasicData, error)
+		Write(core.BasicData, uint64) error
+	},
 ) {
 	t.Helper()
 
