@@ -5,22 +5,20 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/oram/pathoram/positionmap"
+	"github.com/adely-rya/oram/security/encrypt"
+	"github.com/adely-rya/oram/storage"
 )
-
-type encryptedFileBucket = pathoram.Bucket[core.BasicData]
 
 func BenchmarkEncryptedFileRead(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
-			client, syncFile := newEncryptedFileBenchClient(b, leaves)
+			client, syncFiles := newEncryptedFileBenchClient(b, leaves)
 			n := blockCount(leaves)
 
 			seedBlocks(b, client, n)
-			if err := syncFile(); err != nil {
+			if err := syncFiles(); err != nil {
 				b.Fatalf("sync seeded file storage failed: %v", err)
 			}
 
@@ -32,7 +30,7 @@ func BenchmarkEncryptedFileRead(b *testing.B) {
 				if err != nil {
 					b.Fatalf("read failed: %v", err)
 				}
-				if err := syncFile(); err != nil {
+				if err := syncFiles(); err != nil {
 					b.Fatalf("sync failed: %v", err)
 				}
 				sink = got
@@ -44,7 +42,7 @@ func BenchmarkEncryptedFileRead(b *testing.B) {
 func BenchmarkEncryptedFileWrite(b *testing.B) {
 	for _, leaves := range fileLeafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
-			client, syncFile := newEncryptedFileBenchClient(b, leaves)
+			client, syncFiles := newEncryptedFileBenchClient(b, leaves)
 			n := blockCount(leaves)
 			value := basicData(0xff)
 
@@ -57,7 +55,7 @@ func BenchmarkEncryptedFileWrite(b *testing.B) {
 				if err := client.Write(value, uint64(i%n)); err != nil {
 					b.Fatalf("write failed: %v", err)
 				}
-				if err := syncFile(); err != nil {
+				if err := syncFiles(); err != nil {
 					b.Fatalf("sync failed: %v", err)
 				}
 			}
@@ -73,43 +71,59 @@ func BenchmarkEncryptedFileWrite(b *testing.B) {
 func newEncryptedFileBenchClient(
 	b *testing.B,
 	leaves uint64,
-) (*pathoram.ORAMClient[core.BasicData, *positionmap.PositionMap], func() error) {
+) (*pathoram.ORAMClient[core.BasicData], func() error) {
 	b.Helper()
 
-	store, err := oram.DefaultFileIO[encryptedFileBucket](
-		fileBenchStoragePath(b),
-		2*leaves-1,
+	directory := b.TempDir()
+	client, err := pathoram.DefaultOnFile[core.BasicData](
+		leaves,
+		filepath.Join(directory, "oram.db"),
+		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
-		b.Fatalf("new default file IO failed: %v", err)
+		b.Fatalf("new default on-file client failed: %v", err)
 	}
+
+	store := encryptedFileStorage[pathoram.Bucket[core.BasicData]](
+		client.Server.Storage,
+	)
+	positions := encryptedFileStorage[pathoram.PositionEntry](
+		client.PositionMap.Storage,
+	)
 	b.Cleanup(func() {
-		if err := store.Storage.Close(); err != nil {
-			b.Errorf("close default file IO failed: %v", err)
+		if err := store.Close(); err != nil {
+			b.Errorf("close default file storage failed: %v", err)
+		}
+		if err := positions.Close(); err != nil {
+			b.Errorf("close default positions storage failed: %v", err)
 		}
 	})
 
-	if err := store.Init(emptyEncryptedFileBucket()); err != nil {
-		b.Fatalf("init default file IO failed: %v", err)
+	syncFiles := func() error {
+		if err := store.Sync(); err != nil {
+			return err
+		}
+		return positions.Sync()
 	}
-	if err := store.Storage.Sync(); err != nil {
-		b.Fatalf("sync initialized default file IO failed: %v", err)
+	if err := syncFiles(); err != nil {
+		b.Fatalf("sync initialized default file storage failed: %v", err)
 	}
 
-	return pathoram.Default(
-		store,
-	), store.Storage.Sync
+	return client, syncFiles
 }
 
-func emptyEncryptedFileBucket() encryptedFileBucket {
-	return make(encryptedFileBucket, pathoram.BUCKET_SIZE)
+func encryptedFileStorage[T encrypt.Encryptable](
+	io core.IO[T],
+) *storage.FileStorage[encrypt.Ciphertext[T]] {
+	encrypted := io.(*encrypt.EncryptIO[
+		T,
+		encrypt.Ciphertext[T],
+		*storage.FileStorage[encrypt.Ciphertext[T]],
+	])
+
+	return encrypted.Storage
 }
 
 func fileLeafCounts() []uint64 {
 	return []uint64{8, 64, 1024, 32768}
-}
-
-func fileBenchStoragePath(b *testing.B) string {
-	b.Helper()
-	return filepath.Join(b.TempDir(), "oram.db")
 }

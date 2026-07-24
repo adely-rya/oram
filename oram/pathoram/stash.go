@@ -104,8 +104,8 @@ func (stash *Stash[T]) EvictToPath(
 	leaf uint64,
 	pathLen int,
 	bucketSize int,
-	positionMap PositionMap,
-) []Bucket[T] {
+	positionMap *PositionMap,
+) ([]Bucket[T], error) {
 	path := make([]Bucket[T], pathLen)
 	blocks := make([]Block[T], pathLen*bucketSize)
 	used := make([]int, bucketSize)
@@ -116,7 +116,12 @@ func (stash *Stash[T]) EvictToPath(
 	}
 
 	for i := 0; i < len(stash.blocks); i++ {
-		stash.leaves[i], stash.found[i] = positionMap.Get(stash.blocks[i].ID)
+		entry, err := positionMap.ReadOrEmpty(stash.blocks[i].ID)
+		if err != nil {
+			return nil, err
+		}
+
+		stash.leaves[i], stash.found[i] = entry.Leaf, entry.Valid
 	}
 
 	for depth := pathLen - 1; depth >= 0; depth-- {
@@ -152,5 +157,5 @@ func (stash *Stash[T]) EvictToPath(
 		}
 	}
 
-	return path
+	return path, nil
 }
