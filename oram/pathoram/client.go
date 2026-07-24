@@ -69,12 +69,12 @@ func randLeaf(leafCount uint64) (uint64, error) {
 type ORAMClient[T core.Selectable] struct {
 	Stash       Stash[T]
 	PositionMap *PositionMap
-	Server      PathORAMServer[Bucket[T], core.IO[Bucket[T]]]
+	Server      ORAMServer[Bucket[T], core.IO[Bucket[T]]]
 	BucketSize  int
 }
 
 func NewClient[T core.Selectable](
-	server PathORAMServer[Bucket[T], core.IO[Bucket[T]]],
+	server ORAMServer[Bucket[T], core.IO[Bucket[T]]],
 	positionMap *PositionMap,
 	bucketSize int,
 ) *ORAMClient[T] {
