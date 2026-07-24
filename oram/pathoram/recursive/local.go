@@ -1,12 +1,17 @@
 package recursive
 
 import (
+	"fmt"
+
 	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/security/linearscan"
 	"github.com/adely-rya/oram/utils"
 )
+
+var DefaultMaxClientPositionEntries uint64 = 256
+var DefaultPositionMapCount = defaultPositionMapCount
 
 func Default[T core.Selectable[T]](
 	store core.IO[pathoram.Bucket[T]],
@@ -54,8 +59,8 @@ func Default[T core.Selectable[T]](
 
 func DefaultInMemory[T core.Selectable[T]](
 	max uint64,
-	positionMapCount int,
 ) (*ORAMClient[T], error) {
+	positionMapCount := DefaultPositionMapCount(max)
 	store, err := oram.DefaultMemoryIO[pathoram.Bucket[T]](utils.TreeSize(max))
 	if err != nil {
 		return nil, err
@@ -87,7 +92,7 @@ func DefaultInMemory[T core.Selectable[T]](
 		return nil, err
 	}
 
-	return Default[T](
+	return Default(
 		store,
 		positionStores,
 		linearscan.New(positions),
@@ -97,9 +102,9 @@ func DefaultInMemory[T core.Selectable[T]](
 func DefaultOnFile[T core.Selectable[T]](
 	max uint64,
 	storeName string,
-	positionStoreNames []string,
 	positionsName string,
 ) (*ORAMClient[T], error) {
+	positionMapCount := DefaultPositionMapCount(max)
 	store, err := oram.DefaultFileIO[pathoram.Bucket[T]](
 		storeName,
 		utils.TreeSize(max),
@@ -111,15 +116,16 @@ func DefaultOnFile[T core.Selectable[T]](
 		return nil, err
 	}
 
-	blockCounts := recursiveBlockCounts(max, len(positionStoreNames))
+	blockCounts := recursiveBlockCounts(max, positionMapCount)
 	positionStores := make(
 		[]core.IO[pathoram.Bucket[pathoram.PositionBlock]],
-		len(positionStoreNames),
+		positionMapCount,
 	)
-	for i := range positionStoreNames {
+	for i := range positionStores {
 		leaves := utils.NextPowerOfTwo(blockCounts[i+1])
+		positionStoreName := fmt.Sprintf("%s.level-%d", positionsName, i)
 		positionStore, err := oram.DefaultFileIO[pathoram.Bucket[pathoram.PositionBlock]](
-			positionStoreNames[i],
+			positionStoreName,
 			utils.TreeSize(leaves),
 		)
 		if err != nil {
@@ -150,6 +156,16 @@ func DefaultOnFile[T core.Selectable[T]](
 		positionStores,
 		linearscan.New(positions),
 	), nil
+}
+
+func defaultPositionMapCount(max uint64) int {
+	count := 0
+	for max > DefaultMaxClientPositionEntries {
+		max = (max + pathoram.PositionEntriesPerBlock - 1) /
+			pathoram.PositionEntriesPerBlock
+		count++
+	}
+	return count
 }
 
 func recursiveBlockCounts(max uint64, positionMapCount int) []uint64 {

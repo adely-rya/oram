@@ -77,18 +77,10 @@ func newEncryptedFileBenchClient(
 	b.Helper()
 
 	directory := b.TempDir()
-	positionStoreNames := make([]string, positionMapCount)
-	for i := range positionStoreNames {
-		positionStoreNames[i] = filepath.Join(
-			directory,
-			fmt.Sprintf("position-level-%d.db", i),
-		)
-	}
 
 	client, err := recursive.DefaultOnFile[core.BasicData](
 		leaves,
 		filepath.Join(directory, "recursive-oram.db"),
-		positionStoreNames,
 		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
@@ -100,7 +92,7 @@ func newEncryptedFileBenchClient(
 	)
 	positionStores := make(
 		[]*storage.FileStorage[encrypt.Ciphertext[pathoram.Bucket[pathoram.PositionBlock]]],
-		positionMapCount,
+		len(client.PositionClients),
 	)
 	for i := range positionStores {
 		positionClient := client.PositionClients[i]
