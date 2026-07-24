@@ -4,7 +4,6 @@ import (
 	"crypto/subtle"
 
 	"github.com/adely-rya/oram/core"
-	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
 )
 
@@ -105,7 +104,7 @@ func (stash *Stash[T]) EvictToPath(
 	leaf uint64,
 	pathLen int,
 	bucketSize int,
-	positionMap positionmap.PositionMap,
+	positionMap PositionMap,
 ) []Bucket[T] {
 	path := make([]Bucket[T], pathLen)
 	blocks := make([]Block[T], pathLen*bucketSize)

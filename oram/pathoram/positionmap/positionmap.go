@@ -12,7 +12,7 @@ type positionEntry struct {
 	used  int
 }
 
-func New(capacity int) *PositionMap {
+func New(capacity uint64) *PositionMap {
 	return &PositionMap{
 		leaves: make([]positionEntry, capacity),
 	}

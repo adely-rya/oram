@@ -10,4 +10,4 @@ type PositionMap interface {
 		pathLen int) int
 }
 
-type NewPositionMap[T PositionMap] func() PositionMap
+type NewPositionMap[T PositionMap] func(uint64) T
