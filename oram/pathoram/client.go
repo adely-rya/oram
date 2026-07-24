@@ -59,6 +59,13 @@ type ORAMClient[T core.Selectable[T]] struct {
 	BucketSize  int
 }
 
+type accessState struct {
+	index    uint64
+	leaf     uint64
+	nextLeaf uint64
+	pathLen  int
+}
+
 func NewClient[T core.Selectable[T]](
 	server ORAMServer[Bucket[T], core.IO[Bucket[T]]],
 	positionMap PositionMapAccess,
@@ -105,34 +112,38 @@ func (oram *ORAMClient[T]) Size() uint64 {
 }
 
 func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, int, error) {
-	return oram.access(index, writeValue, nil)
+	var zero T
+	value, ok, state, err := oram.prepareAccess(index)
+	if err != nil {
+		return zero, 0, err
+	}
+	storedValue := value
+	storedValid := ok
+
+	if writeValue != nil {
+		storedValue, storedValid = *writeValue, 1
+	}
+	if err := oram.commitAccess(state, storedValue, storedValid); err != nil {
+		return zero, 0, err
+	}
+
+	return value, ok, nil
 }
 
-// AccessUpdate performs one ORAM access and invokes update exactly once.
-// update must not make secret-dependent memory accesses.
-func (oram *ORAMClient[T]) AccessUpdate(
+func (oram *ORAMClient[T]) prepareAccess(
 	index uint64,
-	update func(T) T,
-) (T, int, error) {
-	return oram.access(index, nil, update)
-}
-
-func (oram *ORAMClient[T]) access(
-	index uint64,
-	writeValue *T,
-	update func(T) T,
-) (T, int, error) {
+) (T, int, accessState, error) {
 	var zero T
 	leafCount := oram.Server.LeafCount()
 
 	nextLeaf, err := randLeaf(leafCount)
 	if err != nil {
-		return zero, 0, err
+		return zero, 0, accessState{}, err
 	}
 
 	fallbackLeaf, err := randLeaf(leafCount)
 	if err != nil {
-		return zero, 0, err
+		return zero, 0, accessState{}, err
 	}
 
 	position, err := oram.PositionMap.Swap(PositionEntry{
@@ -140,45 +151,47 @@ func (oram *ORAMClient[T]) access(
 		Valid: 1,
 	}, index)
 	if err != nil {
-		return zero, 0, err
+		return zero, 0, accessState{}, err
 	}
 
 	leaf := utils.CtSelect64(position.Valid, position.Leaf, fallbackLeaf)
 	path, err := oram.Server.ReadPath(leaf)
 	if err != nil {
-		return zero, 0, err
+		return zero, 0, accessState{}, err
 	}
 	if oram.Stash.AddPath(path, oram.BucketSize) == 0 {
-		return zero, 0, ErrStashOverflow
+		return zero, 0, accessState{}, ErrStashOverflow
 	}
 
 	value, ok := oram.Stash.Get(index)
-	storedValue := value
-	storedValid := ok
+	state := accessState{
+		index:    index,
+		leaf:     leaf,
+		nextLeaf: nextLeaf,
+		pathLen:  len(path),
+	}
 
-	if writeValue != nil {
-		storedValue, storedValid = *writeValue, 1
-	}
-	if update != nil {
-		storedValue, storedValid = update(value), 1
-	}
+	return value, ok, state, nil
+}
+
+func (oram *ORAMClient[T]) commitAccess(
+	state accessState,
+	value T,
+	valid int,
+) error {
 	if oram.Stash.Put(Block[T]{
-		ID:    index,
-		Leaf:  nextLeaf,
-		Data:  storedValue,
-		Valid: storedValid,
+		ID:    state.index,
+		Leaf:  state.nextLeaf,
+		Data:  value,
+		Valid: valid,
 	}) == 0 {
-		return zero, 0, ErrStashOverflow
+		return ErrStashOverflow
 	}
 
 	writePath := oram.Stash.EvictToPath(
-		leaf,
-		len(path),
+		state.leaf,
+		state.pathLen,
 		oram.BucketSize,
 	)
-	if err := oram.Server.WritePath(writePath, leaf); err != nil {
-		return zero, 0, err
-	}
-
-	return value, ok, nil
+	return oram.Server.WritePath(writePath, state.leaf)
 }

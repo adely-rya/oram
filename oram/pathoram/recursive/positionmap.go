@@ -13,21 +13,13 @@ func (positionMap *RecursivePositionMap) Swap(
 ) (pathoram.PositionEntry, error) {
 	blockIndex := index / pathoram.PositionEntriesPerBlock
 	offset := index % pathoram.PositionEntriesPerBlock
-	var previous pathoram.PositionEntry
 
-	_, _, err := positionMap.client.AccessUpdate(
+	return pathoram.SwapPositionBlockEntry(
+		positionMap.client,
 		blockIndex,
-		func(block pathoram.PositionBlock) pathoram.PositionBlock {
-			var updated pathoram.PositionBlock
-			previous, updated = block.Swap(offset, replacement)
-			return updated
-		},
+		offset,
+		replacement,
 	)
-	if err != nil {
-		return pathoram.PositionEntry{}, err
-	}
-
-	return previous, nil
 }
 
 func (positionMap *RecursivePositionMap) Size() uint64 {
