@@ -3,6 +3,7 @@ package pathoram
 import (
 	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
+	"github.com/adely-rya/oram/security/linearscan"
 )
 
 var DefaultBucketSize = 4
@@ -17,7 +18,7 @@ func Default[T core.Selectable](
 	return NewClient(*server, positionMap, DefaultBucketSize)
 }
 
-// note: this is not non-secret depend access algorithm
+// Due to being constant time algorithm, it takes a lot of time for accesing data.
 func DefaultInMemory[T core.Selectable](max uint64) (*ORAMClient[T], error) {
 	size := 2*max - 1
 	store, err := oram.DefaultMemoryIO[Bucket[T]](
@@ -32,10 +33,12 @@ func DefaultInMemory[T core.Selectable](max uint64) (*ORAMClient[T], error) {
 		size,
 	)
 
-	return Default(store, positions), nil
+	ctPositions := linearscan.New(positions)
+
+	return Default(store, ctPositions), nil
 }
 
-// note: this is not non-secret depend access algorithm
+// Due to being constant time algorithm, it takes a lot of time for accesing data.
 func DefaultOnFile[T core.Selectable](max uint64, storeName, positionsName string) (*ORAMClient[T], error) {
 	size := 2*max - 1
 
@@ -57,5 +60,7 @@ func DefaultOnFile[T core.Selectable](max uint64, storeName, positionsName strin
 		return nil, err
 	}
 
-	return Default(store, positions), nil
+	ctPositions := linearscan.New(positions)
+
+	return Default(store, ctPositions), nil
 }

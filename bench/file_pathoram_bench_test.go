@@ -8,6 +8,7 @@ import (
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/security/encrypt"
+	"github.com/adely-rya/oram/security/linearscan"
 	"github.com/adely-rya/oram/storage"
 )
 
@@ -87,7 +88,7 @@ func newEncryptedFileBenchClient(
 	store := encryptedFileStorage[pathoram.Bucket[core.BasicData]](
 		client.Server.Storage,
 	)
-	positions := encryptedFileStorage[pathoram.PositionEntry](
+	positions := linearScanEncryptedFileStorage[pathoram.PositionEntry](
 		client.PositionMap.Storage,
 	)
 	b.Cleanup(func() {
@@ -122,6 +123,24 @@ func encryptedFileStorage[T encrypt.Encryptable](
 	])
 
 	return encrypted.Storage
+}
+
+func linearScanEncryptedFileStorage[T interface {
+	encrypt.Encryptable
+	core.Selectable
+}](
+	io core.IO[T],
+) *storage.FileStorage[encrypt.Ciphertext[T]] {
+	linearScan := io.(*linearscan.LinearScanIO[
+		T,
+		*encrypt.EncryptIO[
+			T,
+			encrypt.Ciphertext[T],
+			*storage.FileStorage[encrypt.Ciphertext[T]],
+		],
+	])
+
+	return linearScan.IO.Storage
 }
 
 func fileLeafCounts() []uint64 {
