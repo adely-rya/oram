@@ -7,21 +7,21 @@ import (
 	"github.com/adely-rya/oram/core"
 )
 
-type PathORAMServer[T any, S core.IO[T]] struct {
+type ORAMServer[T any, S core.IO[T]] struct {
 	Storage S
 }
 
-func NewServer[T any, S core.IO[T]](store S) *PathORAMServer[T, S] {
-	return &PathORAMServer[T, S]{
+func NewServer[T any, S core.IO[T]](store S) *ORAMServer[T, S] {
+	return &ORAMServer[T, S]{
 		Storage: store,
 	}
 }
 
-func (oram *PathORAMServer[T, S]) LeafCount() uint64 {
+func (oram *ORAMServer[T, S]) LeafCount() uint64 {
 	return (oram.Storage.Size() + 1) / 2
 }
 
-func (oram *PathORAMServer[T, S]) Path(leaf uint64) ([]uint64, error) {
+func (oram *ORAMServer[T, S]) Path(leaf uint64) ([]uint64, error) {
 	nodeIndex, pathLen, err := oram.pathInfo(leaf)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (oram *PathORAMServer[T, S]) Path(leaf uint64) ([]uint64, error) {
 	return path, nil
 }
 
-func (oram *PathORAMServer[T, S]) ReadPath(leafIndex uint64) ([]T, error) {
+func (oram *ORAMServer[T, S]) ReadPath(leafIndex uint64) ([]T, error) {
 	nodeIndex, pathLen, err := oram.pathInfo(leafIndex)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (oram *PathORAMServer[T, S]) ReadPath(leafIndex uint64) ([]T, error) {
 	return leaves, nil
 }
 
-func (oram *PathORAMServer[T, S]) WritePath(leaves []T, leafIndex uint64) error {
+func (oram *ORAMServer[T, S]) WritePath(leaves []T, leafIndex uint64) error {
 	nodeIndex, pathLen, err := oram.pathInfo(leafIndex)
 	if err != nil {
 		return err
@@ -88,7 +88,7 @@ func (oram *PathORAMServer[T, S]) WritePath(leaves []T, leafIndex uint64) error 
 	return nil
 }
 
-func (oram *PathORAMServer[T, S]) pathInfo(leaf uint64) (uint64, int, error) {
+func (oram *ORAMServer[T, S]) pathInfo(leaf uint64) (uint64, int, error) {
 	leafCount := oram.LeafCount()
 	if leafCount == 0 {
 		return 0, 0, fmt.Errorf("tree has no leaves")

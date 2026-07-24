@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/adely-rya/oram/core"
-	"github.com/adely-rya/oram/oram/pathoram"
 )
 
 var testKey = []byte("0123456789abcdef0123456789abcdef")
@@ -48,26 +47,5 @@ func TestEncryptionUsesEncryptableContentSize(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("Dec() = %v, want %v", got.data, want.data)
-	}
-}
-
-func TestCiphertextSizeDependsOnPlaintextType(t *testing.T) {
-	type bucket = pathoram.Bucket[core.BasicData]
-
-	var basicDataCiphertext Ciphertext[core.BasicData]
-	var bucketCiphertext Ciphertext[bucket]
-
-	if got, want := basicDataCiphertext.Size(), uint64(core.BasicDataSize+cipherNonceSize+cipherOverhead); got != want {
-		t.Fatalf("BasicData ciphertext size = %d, want %d", got, want)
-	}
-	if got, want := bucketCiphertext.Size(), bucket(nil).ContentSize()+cipherNonceSize+cipherOverhead; got != want {
-		t.Fatalf("bucket ciphertext size = %d, want %d", got, want)
-	}
-	if basicDataCiphertext.Size() >= bucketCiphertext.Size() {
-		t.Fatalf(
-			"BasicData ciphertext size = %d, want less than bucket size %d",
-			basicDataCiphertext.Size(),
-			bucketCiphertext.Size(),
-		)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	crand "crypto/rand"
 	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 
@@ -13,6 +14,8 @@ import (
 
 const SECURITY_BITS = 128
 const BUCKET_SIZE = 4
+
+var ErrBlockNotFound = errors.New("pathoram: block not found")
 
 type Block[T core.Selectable] struct {
 	ID    uint64
@@ -63,18 +66,18 @@ func randLeaf(leafCount uint64) (uint64, error) {
 	return binary.LittleEndian.Uint64(buf[:]) & (leafCount - 1), nil
 }
 
-type ORAMClient[T core.Selectable, P PositionMap] struct {
+type ORAMClient[T core.Selectable] struct {
 	Stash       Stash[T]
-	PositionMap P
-	Server      PathORAMServer[Bucket[T], core.IO[Bucket[T]]]
+	PositionMap *PositionMap
+	Server      ORAMServer[Bucket[T], core.IO[Bucket[T]]]
 	BucketSize  int
 }
 
-func NewClient[T core.Selectable, P PositionMap](
-	server PathORAMServer[Bucket[T], core.IO[Bucket[T]]],
-	positionMap P,
+func NewClient[T core.Selectable](
+	server ORAMServer[Bucket[T], core.IO[Bucket[T]]],
+	positionMap *PositionMap,
 	bucketSize int,
-) *ORAMClient[T, P] {
+) *ORAMClient[T] {
 	if bucketSize <= 0 {
 		bucketSize = BUCKET_SIZE
 	}
@@ -84,7 +87,7 @@ func NewClient[T core.Selectable, P PositionMap](
 			(-math.Log2(0.6002)),
 	))
 
-	return &ORAMClient[T, P]{
+	return &ORAMClient[T]{
 		Stash:       NewStash[T](stashSize),
 		PositionMap: positionMap,
 		Server:      server,
@@ -92,7 +95,7 @@ func NewClient[T core.Selectable, P PositionMap](
 	}
 }
 
-func (oram *ORAMClient[T, P]) Read(index uint64) (T, error) {
+func (oram *ORAMClient[T]) Read(index uint64) (T, error) {
 	value, ok, err := oram.Access(index, nil)
 	if err != nil {
 		var zero T
@@ -100,30 +103,44 @@ func (oram *ORAMClient[T, P]) Read(index uint64) (T, error) {
 	}
 	if ok == 0 {
 		var zero T
-		return zero, fmt.Errorf("block not found: index=%d", index)
+		return zero, fmt.Errorf("%w: index=%d", ErrBlockNotFound, index)
 	}
 
 	return value, nil
 }
 
-func (oram *ORAMClient[T, P]) Write(value T, index uint64) error {
+func (oram *ORAMClient[T]) Write(value T, index uint64) error {
 	_, _, err := oram.Access(index, &value)
 	return err
 }
 
-func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error) {
+func (oram *ORAMClient[T]) Size() uint64 {
+	return oram.PositionMap.Size()
+}
+
+func (oram *ORAMClient[T]) Access(index uint64, writeValue *T) (T, int, error) {
 	var zero T
 	leafCount := oram.Server.LeafCount()
 
-	leaf, ok := oram.PositionMap.Get(index)
-	if ok == 0 {
+	position, err := oram.PositionMap.ReadOrEmpty(index)
+	if err != nil {
+		return zero, 0, err
+	}
+
+	leaf := position.Leaf
+	if position.Valid == 0 {
 		var err error
 		leaf, err = randLeaf(leafCount)
 		if err != nil {
 			return zero, 0, err
 		}
 
-		oram.PositionMap.Set(index, leaf)
+		if err := oram.PositionMap.Write(PositionEntry{
+			Leaf:  leaf,
+			Valid: 1,
+		}, index); err != nil {
+			return zero, 0, err
+		}
 	}
 
 	path, err := oram.Server.ReadPath(leaf)
@@ -136,7 +153,12 @@ func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error
 	if err != nil {
 		return zero, 0, err
 	}
-	oram.PositionMap.Set(index, nextLeaf)
+	if err := oram.PositionMap.Write(PositionEntry{
+		Leaf:  nextLeaf,
+		Valid: 1,
+	}, index); err != nil {
+		return zero, 0, err
+	}
 
 	value, ok := oram.Stash.Get(index)
 
@@ -149,7 +171,15 @@ func (oram *ORAMClient[T, P]) Access(index uint64, writeValue *T) (T, int, error
 		})
 	}
 
-	writePath := oram.Stash.EvictToPath(leaf, len(path), oram.BucketSize, oram.PositionMap)
+	writePath, err := oram.Stash.EvictToPath(
+		leaf,
+		len(path),
+		oram.BucketSize,
+		oram.PositionMap,
+	)
+	if err != nil {
+		return zero, 0, err
+	}
 	if err := oram.Server.WritePath(writePath, leaf); err != nil {
 		return zero, 0, err
 	}

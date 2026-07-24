@@ -4,17 +4,11 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
-	"github.com/adely-rya/oram/oram/pathoram/positionmap"
-	// nda_positonmap "github.com/adely-rya/oram/oram/pathoram/positionmap/no-depend-access"
 )
 
 var sink core.BasicData
-
-// var DefaultPositonMapOption = pathoram.OptionNDAPositionMap
-// type DefaultPositonMap = *nda_positonmap.PositionMap
 
 func BenchmarkRead(b *testing.B) {
 	for _, leaves := range leafCounts() {
@@ -64,17 +58,18 @@ func BenchmarkWrite(b *testing.B) {
 	}
 }
 
-func newBenchClient[T core.Selectable](b *testing.B, leaves uint64) *pathoram.ORAMClient[T, *positionmap.PositionMap] {
+func newBenchClient[T core.Selectable](
+	b *testing.B,
+	leaves uint64,
+) *pathoram.ORAMClient[T] {
 	b.Helper()
 
-	store, err := oram.DefaultMemoryIO[pathoram.Bucket[T]](
-		2*leaves - 1,
-	)
+	client, err := pathoram.DefaultInMemory[T](leaves)
 	if err != nil {
-		b.Fatalf("new default memory IO failed: %v", err)
+		b.Fatalf("new default in-memory client failed: %v", err)
 	}
 
-	return pathoram.Default[T](store)
+	return client
 }
 
 func leafCounts() []uint64 {
@@ -95,7 +90,7 @@ func blockCount(leaves uint64) int {
 
 func seedBlocks(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData, *positionmap.PositionMap],
+	client *pathoram.ORAMClient[core.BasicData],
 	n int,
 ) {
 	b.Helper()
@@ -109,7 +104,7 @@ func seedBlocks(
 
 func assertReadBench(
 	b *testing.B,
-	client *pathoram.ORAMClient[core.BasicData, *positionmap.PositionMap],
+	client *pathoram.ORAMClient[core.BasicData],
 	index uint64,
 	want core.BasicData,
 ) {
