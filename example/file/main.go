@@ -4,32 +4,19 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
 )
 
-const (
-	leafCount uint64 = 16
-)
-
-type bucket = pathoram.Bucket[core.BasicData]
-
 func main() {
-	store, err := oram.DefaultFileIO[bucket](
-		storagePath(),
-		2*leafCount-1,
+	const leafCount uint64 = 16
+
+	client, err := pathoram.DefaultOnFile[core.BasicData](
+		leafCount,
+		databasePath("oram.db"),
+		databasePath("positions.db"),
 	)
 	check(err)
-	defer func() {
-		check(store.Storage.Close())
-	}()
-
-	check(store.Init(emptyBucket()))
-
-	client := pathoram.Default(
-		store,
-	)
 
 	var data core.BasicData
 	data[0] = 10
@@ -38,21 +25,15 @@ func main() {
 
 	_, err = client.Read(10)
 	check(err)
-
-	check(store.Storage.Sync())
 }
 
-func emptyBucket() bucket {
-	return make(bucket, pathoram.BUCKET_SIZE)
-}
-
-func storagePath() string {
+func databasePath(name string) string {
 	_, filename, _, ok := runtime.Caller(0)
 	if !ok {
-		return "oram.db"
+		return name
 	}
 
-	return filepath.Join(filepath.Dir(filename), "oram.db")
+	return filepath.Join(filepath.Dir(filename), name)
 }
 
 func check(err error) {

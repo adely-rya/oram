@@ -1,7 +1,6 @@
 package main
 
 import (
-	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
 )
@@ -9,12 +8,8 @@ import (
 func main() {
 	const leafCount uint64 = 16
 
-	store, err := oram.DefaultMemoryIO[pathoram.Bucket[core.BasicData]](
-		2*leafCount - 1,
-	)
+	client, err := pathoram.DefaultInMemory[core.BasicData](leafCount)
 	check(err)
-
-	client := pathoram.Default(store)
 
 	var data core.BasicData
 	data[0] = 10

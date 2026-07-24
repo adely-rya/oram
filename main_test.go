@@ -82,31 +82,39 @@ func TestDefaultFileIO(t *testing.T) {
 	}
 }
 
-func TestDefaultFileIOWithPathORAM(t *testing.T) {
+func TestDefaultInMemoryWithPathORAM(t *testing.T) {
 	const leafCount uint64 = 8
 
-	type bucket = pathoram.Bucket[core.BasicData]
+	client, err := pathoram.DefaultInMemory[core.BasicData](leafCount)
+	if err != nil {
+		t.Fatalf("DefaultInMemory() error = %v", err)
+	}
 
-	store, err := oram.DefaultFileIO[bucket](
-		filepath.Join(t.TempDir(), "path-oram.db"),
-		2*leafCount-1,
+	testDefaultPathORAM(t, client)
+}
+
+func TestDefaultOnFileWithPathORAM(t *testing.T) {
+	const leafCount uint64 = 8
+
+	directory := t.TempDir()
+	client, err := pathoram.DefaultOnFile[core.BasicData](
+		leafCount,
+		filepath.Join(directory, "path-oram.db"),
+		filepath.Join(directory, "positions.db"),
 	)
 	if err != nil {
-		t.Fatalf("DefaultFileIO() error = %v", err)
-	}
-	t.Cleanup(func() {
-		if err := store.Storage.Close(); err != nil {
-			t.Errorf("Close() error = %v", err)
-		}
-	})
-
-	if err := store.Init(make(bucket, pathoram.BUCKET_SIZE)); err != nil {
-		t.Fatalf("Init() error = %v", err)
+		t.Fatalf("DefaultOnFile() error = %v", err)
 	}
 
-	client := pathoram.Default(
-		store,
-	)
+	testDefaultPathORAM(t, client)
+}
+
+func testDefaultPathORAM(
+	t *testing.T,
+	client *pathoram.ORAMClient[core.BasicData],
+) {
+	t.Helper()
+
 	want := defaultIOData(0x30)
 	if err := client.Write(want, 3); err != nil {
 		t.Fatalf("Write() error = %v", err)
