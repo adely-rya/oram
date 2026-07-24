@@ -10,7 +10,7 @@ import (
 	"github.com/adely-rya/oram/utils"
 )
 
-var DefaultMaxClientPositionEntries uint64 = 256
+var DefaultMaxClientPositionEntries uint64 = 64
 var DefaultPositionMapCount = defaultPositionMapCount
 
 func Default[T core.Selectable[T]](
