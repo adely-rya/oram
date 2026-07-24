@@ -14,7 +14,7 @@ func main() {
 	)
 	check(err)
 
-	client := pathoram.NewORAMClient(store, pathoram.BUCKET_SIZE, pathoram.OptionNDAPositionMap)
+	client := pathoram.Default(store)
 
 	var data core.BasicData
 	data[0] = 10
