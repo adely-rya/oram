@@ -11,7 +11,7 @@ type PathORAMServer[T any, S core.IO[T]] struct {
 	Storage S
 }
 
-func NewPathORAMServer[T any, S core.IO[T]](store S) *PathORAMServer[T, S] {
+func NewServer[T any, S core.IO[T]](store S) *PathORAMServer[T, S] {
 	return &PathORAMServer[T, S]{
 		Storage: store,
 	}

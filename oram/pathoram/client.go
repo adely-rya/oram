@@ -8,7 +8,6 @@ import (
 	"math"
 
 	"github.com/adely-rya/oram/core"
-	positionmap "github.com/adely-rya/oram/oram/pathoram/positionmap"
 	"github.com/adely-rya/oram/utils"
 )
 
@@ -64,25 +63,21 @@ func randLeaf(leafCount uint64) (uint64, error) {
 	return binary.LittleEndian.Uint64(buf[:]) & (leafCount - 1), nil
 }
 
-type ORAMClient[T core.Selectable, P positionmap.PositionMap] struct {
+type ORAMClient[T core.Selectable, P PositionMap] struct {
 	Stash       Stash[T]
 	PositionMap P
-	Server      *PathORAMServer[Bucket[T], core.IO[Bucket[T]]]
+	Server      PathORAMServer[Bucket[T], core.IO[Bucket[T]]]
 	BucketSize  int
 }
 
-func NewORAMClient[T core.Selectable, P positionmap.PositionMap](
-	storage core.IO[Bucket[T]],
+func NewClient[T core.Selectable, P PositionMap](
+	server PathORAMServer[Bucket[T], core.IO[Bucket[T]]],
+	positionMap P,
 	bucketSize int,
-	option OptionPositionMap[P],
 ) *ORAMClient[T, P] {
 	if bucketSize <= 0 {
 		bucketSize = BUCKET_SIZE
 	}
-
-	server := NewPathORAMServer(storage)
-	n := server.LeafCount()
-	positionMap := option(n)
 
 	stashSize := uint64(math.Ceil(
 		(float64(SECURITY_BITS) + math.Log2(14.0)) /

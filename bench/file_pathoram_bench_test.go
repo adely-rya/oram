@@ -8,6 +8,7 @@ import (
 	"github.com/adely-rya/oram"
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/oram/pathoram"
+	"github.com/adely-rya/oram/oram/pathoram/positionmap"
 )
 
 type encryptedFileBucket = pathoram.Bucket[core.BasicData]
@@ -72,7 +73,7 @@ func BenchmarkEncryptedFileWrite(b *testing.B) {
 func newEncryptedFileBenchClient(
 	b *testing.B,
 	leaves uint64,
-) (*pathoram.ORAMClient[core.BasicData, DefaultPositonMap], func() error) {
+) (*pathoram.ORAMClient[core.BasicData, *positionmap.PositionMap], func() error) {
 	b.Helper()
 
 	store, err := oram.DefaultFileIO[encryptedFileBucket](
@@ -95,10 +96,8 @@ func newEncryptedFileBenchClient(
 		b.Fatalf("sync initialized default file IO failed: %v", err)
 	}
 
-	return pathoram.NewORAMClient(
+	return pathoram.Default(
 		store,
-		pathoram.BUCKET_SIZE,
-		DefaultPositonMapOption,
 	), store.Storage.Sync
 }
 
