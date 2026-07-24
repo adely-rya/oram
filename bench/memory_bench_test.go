@@ -10,8 +10,6 @@ import (
 
 var sink core.BasicData
 
-const positionMapCount = 1
-
 func BenchmarkReadInMemory(b *testing.B) {
 	for _, leaves := range leafCounts() {
 		b.Run(fmt.Sprintf("leaves=%d", leaves), func(b *testing.B) {
@@ -66,7 +64,7 @@ func newBenchClient[T core.Selectable[T]](
 ) *recursive.ORAMClient[T] {
 	b.Helper()
 
-	client, err := recursive.DefaultInMemory[T](leaves, positionMapCount)
+	client, err := recursive.DefaultInMemory[T](leaves)
 	if err != nil {
 		b.Fatalf("new default in-memory client failed: %v", err)
 	}

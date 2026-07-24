@@ -6,12 +6,10 @@ import (
 )
 
 func main() {
-	const leafCount uint64 = 16
-	const positionMapCount = 1
+	const leafCount uint64 = 128
 
 	client, err := recursive.DefaultInMemory[core.BasicData](
 		leafCount,
-		positionMapCount,
 	)
 	check(err)
 
