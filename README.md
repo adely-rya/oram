@@ -20,3 +20,7 @@ go test
 cd bench
 go test -bench . -benchtime 5x
 ```
+
+## Disclaimer
+
+This library is a research prototype and is not intended for production use.
