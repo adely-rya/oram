@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/adely-rya/oram/core"
-	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
 	"github.com/adely-rya/oram/storage"
 )
 
@@ -13,11 +12,11 @@ const (
 	cipherOverhead  = 16
 )
 
-type Ciphertext[T encryptcore.Encryptable] struct {
+type Ciphertext[T Encryptable] struct {
 	Ciphertext []byte
 }
 
-func NewCiphertext[T encryptcore.Encryptable](ciphertext []byte) Ciphertext[T] {
+func NewCiphertext[T Encryptable](ciphertext []byte) Ciphertext[T] {
 	out := make([]byte, len(ciphertext))
 	copy(out, ciphertext)
 
@@ -58,7 +57,7 @@ func (v Ciphertext[T]) Deserialize(buf []byte) (core.Serializable, error) {
 	return deserializeCiphertext[T](buf)
 }
 
-func deserializeCiphertext[T encryptcore.Encryptable](buf []byte) (Ciphertext[T], error) {
+func deserializeCiphertext[T Encryptable](buf []byte) (Ciphertext[T], error) {
 	var zero Ciphertext[T]
 	if uint64(len(buf)) != zero.Size() {
 		return zero, fmt.Errorf(

@@ -1,4 +1,4 @@
-package core
+package encrypt
 
 import "github.com/adely-rya/oram/core"
 

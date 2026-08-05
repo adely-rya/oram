@@ -6,13 +6,12 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	"github.com/adely-rya/oram/security/encrypt"
-	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
 	"github.com/adely-rya/oram/storage"
 )
 
 // DefaultFileIO creates an encrypted, fixed-size file-backed IO.
 // Call Init before the first read from a newly-created file.
-func DefaultFileIO[V encryptcore.Encryptable](
+func DefaultFileIO[V encrypt.Encryptable](
 	fileName string,
 	size uint64,
 ) (*encrypt.EncryptIO[
@@ -39,7 +38,7 @@ func DefaultFileIO[V encryptcore.Encryptable](
 		return nil, err
 	}
 
-	return encrypt.New(fileStorage, enc), nil
+	return encrypt.NewEncryptIO(fileStorage, enc, []byte{}), nil
 }
 
 // DefaultMemoryIO creates an in-memory IO with size zero-valued entries.
