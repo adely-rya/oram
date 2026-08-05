@@ -33,7 +33,7 @@ func TestEncryptionUsesEncryptableContentSize(t *testing.T) {
 	}
 
 	want := shortPlaintext{data: [3]byte{1, 2, 3}}
-	ciphertext, err := enc.Enc(want, nil)
+	ciphertext, err := enc.Enc(want)
 	if err != nil {
 		t.Fatalf("Enc() error = %v", err)
 	}
@@ -41,7 +41,7 @@ func TestEncryptionUsesEncryptableContentSize(t *testing.T) {
 		t.Fatalf("ciphertext size = %d, want %d", got, want)
 	}
 
-	got, err := enc.Dec(ciphertext, nil)
+	got, err := enc.Dec(ciphertext)
 	if err != nil {
 		t.Fatalf("Dec() error = %v", err)
 	}

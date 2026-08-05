@@ -38,7 +38,7 @@ func DefaultFileIO[V encrypt.Encryptable](
 		return nil, err
 	}
 
-	return encrypt.NewEncryptIO(fileStorage, enc, []byte{}), nil
+	return encrypt.NewEncryptIO(fileStorage, enc), nil
 }
 
 // DefaultMemoryIO creates an in-memory IO with size zero-valued entries.
