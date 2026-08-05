@@ -12,8 +12,8 @@ import (
 )
 
 type Encryption[T Encryptable, U core.Serializable] interface {
-	Enc(T) (U, error)
-	Dec(U) (T, error)
+	Enc(T T, additonal []byte) (U, error)
+	Dec(U U, additonal []byte) (T, error)
 }
 
 type encryption[T Encryptable, U core.Serializable] struct {
@@ -36,7 +36,7 @@ func NewEncryption[T Encryptable, U core.Serializable](key []byte) (Encryption[T
 	}, nil
 }
 
-func (e *encryption[T, U]) Enc(v T) (U, error) {
+func (e *encryption[T, U]) Enc(v T, additonal []byte) (U, error) {
 	var zero U
 
 	plain, err := v.Serialize()
@@ -63,7 +63,7 @@ func (e *encryption[T, U]) Enc(v T) (U, error) {
 
 	out := make([]byte, 0, len(nonce)+len(plain)+e.gcm.Overhead())
 	out = append(out, nonce...)
-	out = e.gcm.Seal(out, nonce, plain, nil)
+	out = e.gcm.Seal(out, nonce, plain, additonal)
 
 	deserialized, err := zero.Deserialize(out)
 	if err != nil {
@@ -78,7 +78,7 @@ func (e *encryption[T, U]) Enc(v T) (U, error) {
 	return typed, nil
 }
 
-func (e *encryption[T, U]) Dec(v U) (T, error) {
+func (e *encryption[T, U]) Dec(v U, additonal []byte) (T, error) {
 	var zero T
 
 	b, err := v.Serialize()
@@ -94,7 +94,7 @@ func (e *encryption[T, U]) Dec(v U) (T, error) {
 	nonce := b[:nonceSize]
 	ciphertext := b[nonceSize:]
 
-	plain, err := e.gcm.Open(nil, nonce, ciphertext, nil)
+	plain, err := e.gcm.Open(nil, nonce, ciphertext, additonal)
 	if err != nil {
 		return zero, fmt.Errorf("encrypt: decrypt: %w", err)
 	}
