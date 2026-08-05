@@ -9,18 +9,19 @@ import (
 	"io"
 
 	"github.com/adely-rya/oram/core"
+	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
 )
 
-type Encryption[T Encryptable, U core.Serializable] interface {
+type Encryption[T encryptcore.Encryptable, U core.Serializable] interface {
 	Enc(T T, additonal []byte) (U, error)
 	Dec(U U, additonal []byte) (T, error)
 }
 
-type encryption[T Encryptable, U core.Serializable] struct {
+type encryption[T encryptcore.Encryptable, U core.Serializable] struct {
 	gcm cipher.AEAD
 }
 
-func NewEncryption[T Encryptable, U core.Serializable](key []byte) (Encryption[T, U], error) {
+func NewEncryption[T encryptcore.Encryptable, U core.Serializable](key []byte) (Encryption[T, U], error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("encrypt: new AES cipher: %w", err)
