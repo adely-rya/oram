@@ -9,6 +9,7 @@ import (
 	"github.com/adely-rya/oram/oram/pathoram"
 	"github.com/adely-rya/oram/oram/pathoram/recursive"
 	"github.com/adely-rya/oram/security/encrypt"
+	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
 	"github.com/adely-rya/oram/security/linearscan"
 	"github.com/adely-rya/oram/storage"
 )
@@ -137,7 +138,7 @@ func newEncryptedFileBenchClient(
 	return client, syncFiles
 }
 
-func encryptedFileStorage[T encrypt.Encryptable](
+func encryptedFileStorage[T encryptcore.Encryptable](
 	io core.IO[T],
 ) *storage.FileStorage[encrypt.Ciphertext[T]] {
 	encrypted := io.(*encrypt.EncryptIO[
@@ -150,7 +151,7 @@ func encryptedFileStorage[T encrypt.Encryptable](
 }
 
 func linearScanEncryptedFileStorage[T interface {
-	encrypt.Encryptable
+	encryptcore.Encryptable
 	core.Selectable[T]
 }](
 	io core.IO[T],

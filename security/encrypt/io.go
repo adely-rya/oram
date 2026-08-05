@@ -1,27 +1,26 @@
 package encrypt
 
 import (
-	"encoding/binary"
 	"fmt"
 
 	"github.com/adely-rya/oram/core"
+	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
 )
 
-type EncryptIO[T Encryptable, U core.Serializable, S core.IO[U]] struct {
+type EncryptIO[T encryptcore.Encryptable, U core.Serializable, S core.IO[U]] struct {
 	Storage    S
 	Encryption Encryption[T, U]
-	Flags      []byte
+	Tags       Tags
 }
 
-func NewEncryptIO[T Encryptable, U core.Serializable, S core.IO[U]](
+func New[T encryptcore.Encryptable, U core.Serializable, S core.IO[U]](
 	storage S,
 	encryption Encryption[T, U],
-	Flags []byte,
 ) *EncryptIO[T, U, S] {
 	return &EncryptIO[T, U, S]{
 		Storage:    storage,
 		Encryption: encryption,
-		Flags:      Flags,
+		Tags:       DefaultTags(),
 	}
 }
 
@@ -29,27 +28,17 @@ func (storage *EncryptIO[T, U, S]) Size() uint64 {
 	return storage.Storage.Size()
 }
 
-func (storage *EncryptIO[T, U, S]) Additonal(index uint64) []byte {
-	res := make([]byte, 8)
-	binary.LittleEndian.PutUint64(res, index)
-
-	res = append(res, storage.Flags...)
-
-	return res
-
-}
-
 func (storage *EncryptIO[T, U, S]) Read(index uint64) (T, error) {
 	var zero T
 
-	additonal := storage.Additonal(index)
-
 	cipher, err := storage.Storage.Read(index)
 	if err != nil {
-		return zero, err
+		return zero, fmt.Errorf("storage: read index %d: %w", index, err)
 	}
 
-	value, err := storage.Encryption.Dec(cipher, additonal)
+	tag := storage.Tags.Read(index)
+
+	value, err := storage.Encryption.Dec(cipher, tag)
 	if err != nil {
 		return zero, fmt.Errorf("storage: decrypt index %d: %w", index, err)
 	}
@@ -58,9 +47,9 @@ func (storage *EncryptIO[T, U, S]) Read(index uint64) (T, error) {
 }
 
 func (storage *EncryptIO[T, U, S]) Write(value T, index uint64) error {
-	additonal := storage.Additonal(index)
+	tag := storage.Tags.Write(index)
 
-	cipher, err := storage.Encryption.Enc(value, additonal)
+	cipher, err := storage.Encryption.Enc(value, tag)
 	if err != nil {
 		return fmt.Errorf("storage: encrypt index %d: %w", index, err)
 	}
