@@ -1,7 +1,6 @@
 package encrypt
 
 import (
-	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"errors"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/adely-rya/oram/core"
 	encryptcore "github.com/adely-rya/oram/security/encrypt/core"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 type Encryption[T encryptcore.Encryptable, U core.Serializable] interface {
@@ -18,22 +18,17 @@ type Encryption[T encryptcore.Encryptable, U core.Serializable] interface {
 }
 
 type encryption[T encryptcore.Encryptable, U core.Serializable] struct {
-	gcm cipher.AEAD
+	aead cipher.AEAD
 }
 
 func NewEncryption[T encryptcore.Encryptable, U core.Serializable](key []byte) (Encryption[T, U], error) {
-	block, err := aes.NewCipher(key)
+	aead, err := chacha20poly1305.New(key)
 	if err != nil {
-		return nil, fmt.Errorf("encrypt: new AES cipher: %w", err)
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("encrypt: new GCM: %w", err)
+		return nil, fmt.Errorf("encrypt: new ChaCha20-Poly1305: %w", err)
 	}
 
 	return &encryption[T, U]{
-		gcm: gcm,
+		aead: aead,
 	}, nil
 }
 
@@ -57,14 +52,14 @@ func (e *encryption[T, U]) Enc(v T, additonal []byte) (U, error) {
 	copy(padded, plain)
 	plain = padded
 
-	nonce := make([]byte, e.gcm.NonceSize())
+	nonce := make([]byte, e.aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return zero, fmt.Errorf("encrypt: generate nonce: %w", err)
 	}
 
-	out := make([]byte, 0, len(nonce)+len(plain)+e.gcm.Overhead())
+	out := make([]byte, 0, len(nonce)+len(plain)+e.aead.Overhead())
 	out = append(out, nonce...)
-	out = e.gcm.Seal(out, nonce, plain, additonal)
+	out = e.aead.Seal(out, nonce, plain, additonal)
 
 	deserialized, err := zero.Deserialize(out)
 	if err != nil {
@@ -87,7 +82,7 @@ func (e *encryption[T, U]) Dec(v U, additonal []byte) (T, error) {
 		return zero, fmt.Errorf("encrypt: serialize ciphertext: %w", err)
 	}
 
-	nonceSize := e.gcm.NonceSize()
+	nonceSize := e.aead.NonceSize()
 	if len(b) < nonceSize {
 		return zero, errors.New("encrypt: ciphertext too short")
 	}
@@ -95,7 +90,7 @@ func (e *encryption[T, U]) Dec(v U, additonal []byte) (T, error) {
 	nonce := b[:nonceSize]
 	ciphertext := b[nonceSize:]
 
-	plain, err := e.gcm.Open(nil, nonce, ciphertext, additonal)
+	plain, err := e.aead.Open(nil, nonce, ciphertext, additonal)
 	if err != nil {
 		return zero, fmt.Errorf("encrypt: decrypt: %w", err)
 	}
