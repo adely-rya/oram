@@ -48,6 +48,14 @@ func (s *FileStorage[T]) Size() uint64 {
 	return s.size
 }
 
+func (s *FileStorage[T]) Resize(size uint64) error {
+	if err := s.file.Truncate(int64(size * s.valueSize)); err != nil {
+		return err
+	}
+	s.size = size
+	return nil
+}
+
 func (s *FileStorage[T]) Init(value T) error {
 	buf, err := value.Serialize()
 	if err != nil {
