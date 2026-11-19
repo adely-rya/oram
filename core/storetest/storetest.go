@@ -5,6 +5,13 @@
 // The contract is what lets an ORAM be written once against core.Store and
 // then run on memory, on a file, with or without encryption, without any
 // change to the ORAM.
+//
+// storetest パッケージは、core.Store の実装が、このライブラリのすべての ORAM が
+// 頼る約束を守っているかを検査する。すべての Store と、それを包むものはすべて、
+// Run に合格すべきである。
+//
+// この約束があるからこそ、ORAM を core.Store に対して1回書けば、メモリ上でも
+// ファイル上でも、暗号化の有無にかかわらず、ORAM を一切変えずに動かせる。
 package storetest
 
 import (
@@ -19,10 +26,17 @@ import (
 // New makes an empty store of n records of recordSize bytes for one subtest.
 // The contents of a fresh store are unspecified (an encrypted store cannot
 // even be read before it is written), so Run writes before it reads.
+//
+// New は、1つのサブテスト用に、recordSize バイトのレコード n 個の空の Store を
+// 作る。新しい Store の中身は不定(暗号化した Store は書く前に読むことすら
+// できない)なので、Run は読む前に必ず書く。
 type New func(t *testing.T, n uint64, recordSize int) core.Store
 
 // pattern fills b with bytes derived from (record, version), so that every
 // write in a test is distinguishable from every other.
+//
+// pattern は (record, version) から作ったバイト列で b を埋め、テスト中のどの
+// 書き込みも他と区別できるようにする。
 func pattern(b []byte, idx uint64, version int) {
 	for i := range b {
 		b[i] = byte(uint64(i)*31 + idx*7 + uint64(version)*131 + 1)
@@ -30,6 +44,8 @@ func pattern(b []byte, idx uint64, version int) {
 }
 
 // Run runs the contract checks against stores made by newStore.
+//
+// Run は newStore が作る Store に対して約束の検査を行う。
 func Run(t *testing.T, newStore New) {
 	t.Run("SizeIsReported", func(t *testing.T) {
 		for _, c := range []struct {
@@ -55,6 +71,7 @@ func Run(t *testing.T, newStore New) {
 			}
 		}
 		// Overwrite every other record; the rest must be untouched.
+		// 1つおきにレコードを上書きする。残りは変わってはならない。
 		for i := uint64(0); i < n; i += 2 {
 			pattern(buf, i, 1)
 			if err := s.WriteAt(i, buf); err != nil {
@@ -74,6 +91,7 @@ func Run(t *testing.T, newStore New) {
 	})
 
 	// The store must copy: callers reuse their buffers immediately.
+	// Store はコピーしなければならない。呼び出し側はすぐにバッファを使い回す。
 	t.Run("DoesNotRetainBuffers", func(t *testing.T) {
 		s := newStore(t, 2, 16)
 		src := make([]byte, 16)
@@ -102,6 +120,7 @@ func Run(t *testing.T, newStore New) {
 
 	// Bad indices and buffer sizes are errors, never panics or silent
 	// truncation.
+	// 不正な番号やバッファの大きさはエラーにする。panic や黙った切り詰めは不可。
 	t.Run("RejectsBadArguments", func(t *testing.T) {
 		const n, size = 4, 8
 		s := newStore(t, n, size)
@@ -134,6 +153,8 @@ func Run(t *testing.T, newStore New) {
 
 	// Distinct records may be used concurrently (SONIC reads and writes
 	// different buckets from several goroutines). Run with -race.
+	// 別々のレコードは並行に使ってよい(SONIC は複数のゴルーチンから別々の
+	// バケットを読み書きする)。-race 付きで実行すること。
 	t.Run("ConcurrentDistinctRecords", func(t *testing.T) {
 		const workers, perWorker, size = 8, 32, 24
 		s := newStore(t, workers*perWorker, size)
