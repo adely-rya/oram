@@ -26,10 +26,13 @@ func Shuffle[T any, R ForkRand[R]](xs []T, ops Ops[T], r R, opts ...Option) {
 		shuffleRange(xs, marks, &ops, r)
 		return
 	}
-	pops := ops // see Sort: only the parallel path lets ops escape
-	shufflePar(xs, marks, &pops, r, c.threads, c.minSpan)
+	parallelOps := ops // see Sort: confines the heap allocation to this path
+	shufflePar(xs, marks, &parallelOps, r, c.threads, c.minSpan)
 }
 
+// shuffleRange shuffles xs. Moving a uniformly random half (ceil(n/2)
+// elements) to the front and then shuffling each half independently makes
+// every permutation equally likely. marks is scratch space as long as xs.
 func shuffleRange[T any](xs []T, marks []ct.Bit, ops *Ops[T], r Rand) {
 	n := len(xs)
 	if n <= 1 {
@@ -42,23 +45,23 @@ func shuffleRange[T any](xs []T, marks []ct.Bit, ops *Ops[T], r Rand) {
 	markHalf(marks, r)
 	orCompact(xs, marks, 0, n, ops)
 
-	left := (n + 1) / 2
-	shuffleRange(xs[:left], marks[:left], ops, r)
-	shuffleRange(xs[left:], marks[left:], ops, r)
+	frontLen := (n + 1) / 2
+	shuffleRange(xs[:frontLen], marks[:frontLen], ops, r)
+	shuffleRange(xs[frontLen:], marks[frontLen:], ops, r)
 }
 
 // markHalf marks exactly ceil(n/2) of the n positions, every such subset
 // being equally likely. Position i is marked with probability
-// (marks still needed) / (positions left), the classic sequential
-// sampling rule, computed without branching on the secret count.
+// needed / positionsLeft, the classic sequential sampling rule, computed
+// without branching on the secret count.
 func markHalf(marks []ct.Bit, r Rand) {
 	n := uint64(len(marks))
-	remaining := (n + 1) / 2 // marks still needed (secret after the first draw)
+	needed := (n + 1) / 2 // secret after the first draw
 	for i := range marks {
-		left := n - uint64(i)
-		m := ct.Less(r.Uint64N(left), remaining)
-		marks[i] = m
-		remaining -= uint64(m)
+		positionsLeft := n - uint64(i)
+		mark := ct.Less(r.Uint64N(positionsLeft), needed)
+		marks[i] = mark
+		needed -= uint64(mark)
 	}
 }
 
@@ -73,12 +76,12 @@ func shufflePar[T any, R ForkRand[R]](xs []T, marks []ct.Bit, ops *Ops[T], r R, 
 	markHalf(marks, r)
 	orCompactPar(xs, marks, 0, n, ops, threads, minSpan)
 
-	left := (n + 1) / 2
+	frontLen := (n + 1) / 2
 	// Fork both children here, in a fixed order, before either runs.
-	rl, rr := r.Fork(), r.Fork()
-	lt, rt := splitThreads(threads)
+	frontRand, backRand := r.Fork(), r.Fork()
+	frontThreads, backThreads := splitThreads(threads)
 	both(
-		func() { shufflePar(xs[:left], marks[:left], ops, rl, lt, minSpan) },
-		func() { shufflePar(xs[left:], marks[left:], ops, rr, rt, minSpan) },
+		func() { shufflePar(xs[:frontLen], marks[:frontLen], ops, frontRand, frontThreads, minSpan) },
+		func() { shufflePar(xs[frontLen:], marks[frontLen:], ops, backRand, backThreads, minSpan) },
 	)
 }

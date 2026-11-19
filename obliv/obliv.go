@@ -95,8 +95,8 @@ func MinSpan(n int) Option {
 
 func newConfig(opts []Option) config {
 	c := config{threads: 1, minSpan: DefaultMinSpan}
-	for _, o := range opts {
-		c = o(c)
+	for _, opt := range opts {
+		c = opt(c)
 	}
 	if c.minSpan <= 0 {
 		c.minSpan = DefaultMinSpan

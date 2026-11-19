@@ -21,10 +21,10 @@ func Sort[T any](xs []T, ops Ops[T], opts ...Option) {
 		sortRange(xs, 0, len(xs), true, &ops)
 		return
 	}
-	// A separate copy, so that only the parallel path pays for ops
-	// escaping to the heap (goroutines capture it).
-	pops := ops
-	sortPar(xs, 0, len(xs), true, &pops, c.threads, c.minSpan)
+	// The goroutines capture a pointer to the ops, which moves it to the
+	// heap. Copying it here confines that allocation to the parallel path.
+	parallelOps := ops
+	sortPar(xs, 0, len(xs), true, &parallelOps, c.threads, c.minSpan)
 }
 
 // sortRange sorts xs[lo:lo+n] ascending if asc, descending otherwise.
@@ -34,29 +34,36 @@ func sortRange[T any](xs []T, lo, n int, asc bool, ops *Ops[T]) {
 	if n <= 1 {
 		return
 	}
-	m := n / 2
-	sortRange(xs, lo, m, !asc, ops)
-	sortRange(xs, lo+m, n-m, asc, ops)
+	half := n / 2
+	sortRange(xs, lo, half, !asc, ops)
+	sortRange(xs, lo+half, n-half, asc, ops)
 	merge(xs, lo, n, asc, ops)
 }
 
 // merge sorts the bitonic range xs[lo:lo+n].
-// It compares each element with the one m positions later, where m is
-// the largest power of two strictly below n. Afterwards every element of
-// the first m positions orders before every element of the rest, so the
-// two parts can be merged independently. Using a power of two (rather
-// than n/2) is what makes this work for lengths that are not powers of
-// two.
+//
+// It compares each element with the one stride positions later, where
+// stride is the largest power of two strictly below n. Afterwards every
+// element of the first stride positions orders before every element of
+// the rest, so the two parts can be merged independently. Using a power of
+// two (rather than n/2) is what makes this work for lengths that are not
+// powers of two.
 func merge[T any](xs []T, lo, n int, asc bool, ops *Ops[T]) {
 	if n <= 1 {
 		return
 	}
-	m := 1 << (bits.Len(uint(n-1)) - 1)
-	for i := lo; i < lo+n-m; i++ {
-		compareSwap(xs, i, i+m, asc, ops)
+	stride := powerOfTwoBelow(n)
+	for i := lo; i < lo+n-stride; i++ {
+		compareSwap(xs, i, i+stride, asc, ops)
 	}
-	merge(xs, lo, m, asc, ops)
-	merge(xs, lo+m, n-m, asc, ops)
+	merge(xs, lo, stride, asc, ops)
+	merge(xs, lo+stride, n-stride, asc, ops)
+}
+
+// powerOfTwoBelow returns the largest power of two strictly less than n
+// (n >= 2): 4 for n = 5, but 2 for n = 4.
+func powerOfTwoBelow(n int) int {
+	return 1 << (bits.Len(uint(n-1)) - 1)
 }
 
 // compareSwap puts xs[i] and xs[j] (i < j) in the order asc asks for.
@@ -64,13 +71,13 @@ func merge[T any](xs []T, lo, n int, asc bool, ops *Ops[T]) {
 // network, not by the data.
 func compareSwap[T any](xs []T, i, j int, asc bool, ops *Ops[T]) {
 	a, b := &xs[i], &xs[j]
-	var c ct.Bit
+	var outOfOrder ct.Bit
 	if asc {
-		c = ops.Less(b, a) // out of order if b < a
+		outOfOrder = ops.Less(b, a)
 	} else {
-		c = ops.Less(a, b) // out of order if a < b
+		outOfOrder = ops.Less(a, b)
 	}
-	ops.CondSwap(c, a, b)
+	ops.CondSwap(outOfOrder, a, b)
 }
 
 // sortPar is sortRange with the two halves run concurrently, as in
@@ -80,30 +87,30 @@ func sortPar[T any](xs []T, lo, n int, asc bool, ops *Ops[T], threads, minSpan i
 		sortRange(xs, lo, n, asc, ops)
 		return
 	}
-	m := n / 2
-	lt, rt := splitThreads(threads)
+	half := n / 2
+	leftThreads, rightThreads := splitThreads(threads)
 	both(
-		func() { sortPar(xs, lo, m, !asc, ops, lt, minSpan) },
-		func() { sortPar(xs, lo+m, n-m, asc, ops, rt, minSpan) },
+		func() { sortPar(xs, lo, half, !asc, ops, leftThreads, minSpan) },
+		func() { sortPar(xs, lo+half, n-half, asc, ops, rightThreads, minSpan) },
 	)
 	mergePar(xs, lo, n, asc, ops, threads, minSpan)
 }
 
 // mergePar is merge with the two halves run concurrently. Unlike SONIC,
 // the compare loop at the top of a long merge is also split across
-// threads, since its pairs (i, i+m) are disjoint.
+// threads, since its pairs (i, i+stride) are disjoint.
 func mergePar[T any](xs []T, lo, n int, asc bool, ops *Ops[T], threads, minSpan int) {
 	if threads <= 1 || n < minSpan {
 		merge(xs, lo, n, asc, ops)
 		return
 	}
-	m := 1 << (bits.Len(uint(n-1)) - 1)
-	forRange(lo, lo+n-m, threads, minSpan, func(i int) {
-		compareSwap(xs, i, i+m, asc, ops)
+	stride := powerOfTwoBelow(n)
+	forRange(lo, lo+n-stride, threads, minSpan, func(i int) {
+		compareSwap(xs, i, i+stride, asc, ops)
 	})
-	lt, rt := splitThreads(threads)
+	leftThreads, rightThreads := splitThreads(threads)
 	both(
-		func() { mergePar(xs, lo, m, asc, ops, lt, minSpan) },
-		func() { mergePar(xs, lo+m, n-m, asc, ops, rt, minSpan) },
+		func() { mergePar(xs, lo, stride, asc, ops, leftThreads, minSpan) },
+		func() { mergePar(xs, lo+stride, n-stride, asc, ops, rightThreads, minSpan) },
 	)
 }
