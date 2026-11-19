@@ -46,18 +46,18 @@ func (io *IO[T]) Store() Store { return io.s }
 
 // Read decodes record i into *v.
 func (io *IO[T]) Read(i uint64, v *T) error {
-	bp := io.bufs.Get().(*[]byte)
-	defer io.bufs.Put(bp)
-	if err := io.s.ReadAt(i, *bp); err != nil {
+	buf := io.bufs.Get().(*[]byte)
+	defer io.bufs.Put(buf)
+	if err := io.s.ReadAt(i, *buf); err != nil {
 		return err
 	}
-	return io.c.Decode(*bp, v)
+	return io.c.Decode(*buf, v)
 }
 
 // Write encodes *v into record i.
 func (io *IO[T]) Write(i uint64, v *T) error {
-	bp := io.bufs.Get().(*[]byte)
-	defer io.bufs.Put(bp)
-	io.c.Encode(*bp, v)
-	return io.s.WriteAt(i, *bp)
+	buf := io.bufs.Get().(*[]byte)
+	defer io.bufs.Put(buf)
+	io.c.Encode(*buf, v)
+	return io.s.WriteAt(i, *buf)
 }
