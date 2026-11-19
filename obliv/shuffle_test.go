@@ -175,11 +175,80 @@ func TestShuffleAllocations(t *testing.T) {
 func BenchmarkShuffle(b *testing.B) {
 	for _, n := range []int{1 << 10, 1 << 14, 1 << 18} {
 		xs := identity(n)
-		r := testRand(6)
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			for i := 0; i < b.N; i++ {
-				Shuffle(xs, recOps, r)
+		for _, th := range benchThreads() {
+			b.Run(strconv.Itoa(n)+"/threads="+strconv.Itoa(th), func(b *testing.B) {
+				r := testRand(6)
+				for i := 0; i < b.N; i++ {
+					Shuffle(xs, recOps, r, Threads(th))
+				}
+			})
+		}
+	}
+}
+
+func TestShuffleParallelIsPermutation(t *testing.T) {
+	for _, pc := range parConfigs {
+		for _, n := range parSizes {
+			xs := identity(n)
+			Shuffle(xs, recOps, testRand(byte(n)), pc.opts...)
+			seen := make([]bool, n)
+			for _, x := range xs {
+				if x.Payload >= uint64(n) || seen[x.Payload] || x.Key != x.Payload*7 {
+					t.Fatalf("%s n=%d: output is not a permutation of the input", pc.name, n)
+				}
+				seen[x.Payload] = true
 			}
-		})
+		}
+	}
+}
+
+// Forking happens in a fixed order before the children run, so a seeded
+// parallel run must be reproducible despite the goroutines.
+func TestShuffleParallelIsReproducibleWithSeed(t *testing.T) {
+	a, b := identity(1000), identity(1000)
+	Shuffle(a, recOps, testRand(7), Threads(8), MinSpan(4))
+	Shuffle(b, recOps, testRand(7), Threads(8), MinSpan(4))
+	if !slices.Equal(a, b) {
+		t.Fatal("the same seed produced different parallel shuffles")
+	}
+}
+
+// The forked generators must not break uniformity. MinSpan 4 makes n = 5
+// and 6 take the parallel path at the top level.
+func TestShuffleParallelIsUniform(t *testing.T) {
+	r := testRand(8)
+	for _, n := range []int{4, 5, 6} {
+		perms := factorial(n)
+		trials := 1000 * perms
+		counts := map[string]int{}
+		for i := 0; i < trials; i++ {
+			xs := identity(n)
+			Shuffle(xs, recOps, r.Fork(), Threads(2), MinSpan(4))
+			counts[permIndex(xs)]++
+		}
+		if len(counts) != perms {
+			t.Fatalf("n=%d: saw %d distinct permutations, want %d", n, len(counts), perms)
+		}
+		expected := float64(trials) / float64(perms)
+		chi2 := 0.0
+		for _, c := range counts {
+			d := float64(c) - expected
+			chi2 += d * d / expected
+		}
+		k := float64(perms - 1)
+		crit := k * math.Pow(1-2/(9*k)+4.753*math.Sqrt(2/(9*k)), 3)
+		if chi2 > crit {
+			t.Fatalf("n=%d: chi-square %.1f > %.1f, permutations are not uniform", n, chi2, crit)
+		}
+	}
+}
+
+func TestShuffleParallelTouchesSamePairs(t *testing.T) {
+	for _, n := range pairTestSizes {
+		checkSamePairs(t, "Shuffle", n,
+			func() []rec { return identity(n) },
+			func(xs []rec, ops Ops[rec]) { Shuffle(xs, ops, testRand(1)) },
+			func(xs []rec, ops Ops[rec]) { Shuffle(xs, ops, testRand(2), pairTestOpts...) },
+		)
 	}
 }

@@ -175,15 +175,66 @@ func TestCompactNoAllocations(t *testing.T) {
 
 func BenchmarkCompact(b *testing.B) {
 	for _, n := range []int{1 << 10, 1 << 14, 1 << 18} {
-		r := rand.New(rand.NewPCG(14, 14))
-		marks := randMarks(r, n, 0.5)
+		marks := randMarks(rand.New(rand.NewPCG(14, 14)), n, 0.5)
 		src := identity(n)
 		xs := make([]rec, n)
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			for i := 0; i < b.N; i++ {
-				copy(xs, src)
-				Compact(xs, marks, recOps)
+		for _, th := range benchThreads() {
+			b.Run(strconv.Itoa(n)+"/threads="+strconv.Itoa(th), func(b *testing.B) {
+				for i := 0; i < b.N; i++ {
+					copy(xs, src)
+					Compact(xs, marks, recOps, Threads(th))
+				}
+			})
+		}
+	}
+}
+
+func TestCompactParallelMatchesSerial(t *testing.T) {
+	r := rand.New(rand.NewPCG(21, 21))
+	for _, pc := range parConfigs {
+		for _, n := range parSizes {
+			for _, prob := range []float64{0, 0.3, 0.5, 1} {
+				marks := randMarks(r, n, prob)
+				want := identity(n)
+				Compact(want, marks, recOps)
+				got := identity(n)
+				Compact(got, marks, recOps, pc.opts...)
+				if !slices.Equal(got, want) {
+					t.Fatalf("%s n=%d p=%.1f: parallel Compact differs from serial Compact", pc.name, n, prob)
+				}
 			}
-		})
+		}
+	}
+}
+
+// Every mark pattern for small n, with the smallest MinSpan the code
+// allows, so every parallel branch (including the n <= 2 guard) runs.
+func TestCompactParallelAllMarkPatterns(t *testing.T) {
+	for n := 1; n <= 12; n++ {
+		marks := make([]ct.Bit, n)
+		for pattern := 0; pattern < 1<<n; pattern++ {
+			for i := range marks {
+				marks[i] = ct.Bit(pattern >> i & 1)
+			}
+			want := identity(n)
+			Compact(want, marks, recOps)
+			got := identity(n)
+			Compact(got, marks, recOps, Threads(4), MinSpan(1))
+			if !slices.Equal(got, want) {
+				t.Fatalf("n=%d marks=%v: parallel Compact differs from serial Compact", n, marks)
+			}
+		}
+	}
+}
+
+func TestCompactParallelTouchesSamePairs(t *testing.T) {
+	r := rand.New(rand.NewPCG(25, 25))
+	for _, n := range pairTestSizes {
+		marksA, marksB := randMarks(r, n, 0.5), randMarks(r, n, 0.9)
+		checkSamePairs(t, "Compact", n,
+			func() []rec { return identity(n) },
+			func(xs []rec, ops Ops[rec]) { Compact(xs, marksA, ops) },
+			func(xs []rec, ops Ops[rec]) { Compact(xs, marksB, ops, pairTestOpts...) },
+		)
 	}
 }

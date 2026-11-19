@@ -1,10 +1,3 @@
-// Package obliv provides oblivious algorithms: their sequence of memory
-// accesses depends only on public sizes, never on the data.
-//
-// Each algorithm comes in a generic form that works on any element type
-// through caller-supplied operations (Ops). Faster forms specialized to
-// flat word arrays may be added later; the generic form then serves as
-// their reference implementation in tests.
 package obliv
 
 import (
@@ -13,24 +6,25 @@ import (
 	"github.com/adely-rya/oram/ct"
 )
 
-// Ops are the operations the algorithms need on an element.
-// Both must be constant-time: their running time and memory accesses
-// must not depend on the element values or on the condition.
-type Ops[T any] struct {
-	// Less returns 1 if *a orders strictly before *b.
-	Less func(a, b *T) ct.Bit
-	// CondSwap swaps *a and *b in place if c == 1.
-	CondSwap func(c ct.Bit, a, b *T)
-}
-
 // Sort sorts xs in ascending order of ops.Less with a bitonic sorting
 // network that works for any length.
 //
 // The positions it compares depend only on len(xs). It performs
-// O(n log² n) comparisons and allocates nothing. It is not stable: to
-// order equal keys, include a tie-breaker in ops.Less.
-func Sort[T any](xs []T, ops Ops[T]) {
-	sortRange(xs, 0, len(xs), true, &ops)
+// O(n log² n) comparisons. Run serially it allocates nothing. It is not
+// stable: to order equal keys, include a tie-breaker in ops.Less.
+//
+// With Threads, independent halves run concurrently (see the package
+// documentation); the result is identical to the serial one.
+func Sort[T any](xs []T, ops Ops[T], opts ...Option) {
+	c := newConfig(opts)
+	if !c.parallel() {
+		sortRange(xs, 0, len(xs), true, &ops)
+		return
+	}
+	// A separate copy, so that only the parallel path pays for ops
+	// escaping to the heap (goroutines capture it).
+	pops := ops
+	sortPar(xs, 0, len(xs), true, &pops, c.threads, c.minSpan)
 }
 
 // sortRange sorts xs[lo:lo+n] ascending if asc, descending otherwise.
@@ -77,4 +71,39 @@ func compareSwap[T any](xs []T, i, j int, asc bool, ops *Ops[T]) {
 		c = ops.Less(a, b) // out of order if a < b
 	}
 	ops.CondSwap(c, a, b)
+}
+
+// sortPar is sortRange with the two halves run concurrently, as in
+// SONIC's sortshuffle/par/bitonic.hpp.
+func sortPar[T any](xs []T, lo, n int, asc bool, ops *Ops[T], threads, minSpan int) {
+	if threads <= 1 || n < minSpan {
+		sortRange(xs, lo, n, asc, ops)
+		return
+	}
+	m := n / 2
+	lt, rt := splitThreads(threads)
+	both(
+		func() { sortPar(xs, lo, m, !asc, ops, lt, minSpan) },
+		func() { sortPar(xs, lo+m, n-m, asc, ops, rt, minSpan) },
+	)
+	mergePar(xs, lo, n, asc, ops, threads, minSpan)
+}
+
+// mergePar is merge with the two halves run concurrently. Unlike SONIC,
+// the compare loop at the top of a long merge is also split across
+// threads, since its pairs (i, i+m) are disjoint.
+func mergePar[T any](xs []T, lo, n int, asc bool, ops *Ops[T], threads, minSpan int) {
+	if threads <= 1 || n < minSpan {
+		merge(xs, lo, n, asc, ops)
+		return
+	}
+	m := 1 << (bits.Len(uint(n-1)) - 1)
+	forRange(lo, lo+n-m, threads, minSpan, func(i int) {
+		compareSwap(xs, i, i+m, asc, ops)
+	})
+	lt, rt := splitThreads(threads)
+	both(
+		func() { mergePar(xs, lo, m, asc, ops, lt, minSpan) },
+		func() { mergePar(xs, lo+m, n-m, asc, ops, rt, minSpan) },
+	)
 }

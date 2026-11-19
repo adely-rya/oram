@@ -61,6 +61,15 @@ func (r *Rand) Bit() ct.Bit {
 	return ct.Bit(r.c.Uint64() >> 63)
 }
 
+// Fork returns a new generator seeded from this one, to hand to another
+// goroutine (a Rand itself must not be shared). Forking from a seeded
+// generator in a fixed order gives reproducible children.
+func (r *Rand) Fork() *Rand {
+	var s [32]byte
+	r.c.Read(s[:])
+	return NewSeeded(s)
+}
+
 // Read fills p with random bytes.
 func (r *Rand) Read(p []byte) {
 	r.c.Read(p)

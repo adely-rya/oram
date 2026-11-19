@@ -2,16 +2,6 @@ package obliv
 
 import "github.com/adely-rya/oram/ct"
 
-// Rand is the randomness Shuffle needs. *rng.Rand satisfies it; tests may
-// pass a seeded one for reproducible runs.
-type Rand interface {
-	// Uint64N returns a random value in [0, n) in time independent of
-	// the value drawn.
-	Uint64N(n uint64) uint64
-	// Bit returns a random ct.Bit.
-	Bit() ct.Bit
-}
-
 // Shuffle permutes xs uniformly at random (ORShuffle, Sasy, Johnson and
 // Goldberg, "Fast Fully Oblivious Compaction and Shuffling", CCS'22).
 // SONIC's sort/shuffle library contains the same algorithm
@@ -23,9 +13,21 @@ type Rand interface {
 // len(xs); the randomness only decides whether each swap happens. It
 // performs O(n log² n) swaps and allocates one array of n marks.
 // ops.Less is not used.
-func Shuffle[T any](xs []T, ops Ops[T], r Rand) {
+//
+// With Threads, the two halves are shuffled concurrently, each with its
+// own generator forked from r, and the compaction runs in parallel. The
+// swapped positions are the same set as the serial run's, but the random
+// choices differ from the serial run's for the same seed. Forking happens
+// in a fixed order, so a seeded parallel run is still reproducible.
+func Shuffle[T any, R ForkRand[R]](xs []T, ops Ops[T], r R, opts ...Option) {
+	c := newConfig(opts)
 	marks := make([]ct.Bit, len(xs))
-	shuffleRange(xs, marks, &ops, r)
+	if !c.parallel() {
+		shuffleRange(xs, marks, &ops, r)
+		return
+	}
+	pops := ops // see Sort: only the parallel path lets ops escape
+	shufflePar(xs, marks, &pops, r, c.threads, c.minSpan)
 }
 
 func shuffleRange[T any](xs []T, marks []ct.Bit, ops *Ops[T], r Rand) {
@@ -58,4 +60,25 @@ func markHalf(marks []ct.Bit, r Rand) {
 		marks[i] = m
 		remaining -= uint64(m)
 	}
+}
+
+// shufflePar is shuffleRange with the two halves shuffled concurrently.
+// markHalf stays serial (one pass over the range).
+func shufflePar[T any, R ForkRand[R]](xs []T, marks []ct.Bit, ops *Ops[T], r R, threads, minSpan int) {
+	n := len(xs)
+	if threads <= 1 || n < minSpan {
+		shuffleRange(xs, marks, ops, r)
+		return
+	}
+	markHalf(marks, r)
+	orCompactPar(xs, marks, 0, n, ops, threads, minSpan)
+
+	left := (n + 1) / 2
+	// Fork both children here, in a fixed order, before either runs.
+	rl, rr := r.Fork(), r.Fork()
+	lt, rt := splitThreads(threads)
+	both(
+		func() { shufflePar(xs[:left], marks[:left], ops, rl, lt, minSpan) },
+		func() { shufflePar(xs[left:], marks[left:], ops, rr, rt, minSpan) },
+	)
 }

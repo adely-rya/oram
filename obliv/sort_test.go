@@ -231,14 +231,44 @@ func TestSortNoAllocations(t *testing.T) {
 
 func BenchmarkSort(b *testing.B) {
 	for _, n := range []int{1 << 10, 1 << 14, 1 << 18} {
-		r := rand.New(rand.NewPCG(4, 4))
-		src := randRecs(r, n, 1<<62)
+		src := randRecs(rand.New(rand.NewPCG(4, 4)), n, 1<<62)
 		xs := make([]rec, n)
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			for i := 0; i < b.N; i++ {
-				copy(xs, src)
-				Sort(xs, recOps)
+		for _, th := range benchThreads() {
+			b.Run(strconv.Itoa(n)+"/threads="+strconv.Itoa(th), func(b *testing.B) {
+				for i := 0; i < b.N; i++ {
+					copy(xs, src)
+					Sort(xs, recOps, Threads(th))
+				}
+			})
+		}
+	}
+}
+
+// The parallel version runs the same network as the serial one, so the
+// output must be identical, not merely also sorted.
+func TestSortParallelMatchesSerial(t *testing.T) {
+	r := rand.New(rand.NewPCG(20, 20))
+	for _, pc := range parConfigs {
+		for _, n := range parSizes {
+			in := randRecs(r, n, 16) // many duplicates: equal keys expose ordering differences
+			want := slices.Clone(in)
+			Sort(want, recOps)
+			got := slices.Clone(in)
+			Sort(got, recOps, pc.opts...)
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s n=%d: parallel Sort differs from serial Sort", pc.name, n)
 			}
-		})
+		}
+	}
+}
+
+func TestSortParallelTouchesSamePairs(t *testing.T) {
+	r := rand.New(rand.NewPCG(22, 22))
+	for _, n := range pairTestSizes {
+		checkSamePairs(t, "Sort", n,
+			func() []rec { return randRecs(r, n, 1<<62) },
+			func(xs []rec, ops Ops[rec]) { Sort(xs, ops) },
+			func(xs []rec, ops Ops[rec]) { Sort(xs, ops, pairTestOpts...) },
+		)
 	}
 }

@@ -1,0 +1,157 @@
+// Package obliv provides oblivious algorithms: their sequence of memory
+// accesses depends only on public sizes, never on the data.
+//
+// Each algorithm works on any element type through caller-supplied
+// operations (Ops). Every algorithm runs serially by default and in
+// parallel when given the Threads option:
+//
+//	obliv.Sort(xs, ops)                   // serial
+//	obliv.Sort(xs, ops, obliv.Threads(8)) // parallel
+//
+// The parallel versions run exactly the same network of (conditional)
+// swaps as the serial ones; they only run independent parts of it on
+// different goroutines. Sort and Compact therefore produce exactly the
+// serial result, and every algorithm touches the same set of position
+// pairs as its serial version. What goroutines may change is the order in
+// which those pairs are touched, which is decided by the scheduler, not by
+// the data.
+//
+// Faster forms specialized to flat word arrays may be added later; the
+// generic form then serves as their reference implementation in tests.
+package obliv
+
+import (
+	"sync"
+
+	"github.com/adely-rya/oram/ct"
+)
+
+// Ops are the operations the algorithms need on an element.
+// Both must be constant-time: their running time and memory accesses
+// must not depend on the element values or on the condition. With the
+// Threads option they are called concurrently on disjoint elements, so
+// they must not share mutable state.
+type Ops[T any] struct {
+	// Less returns 1 if *a orders strictly before *b.
+	Less func(a, b *T) ct.Bit
+	// CondSwap swaps *a and *b in place if c == 1.
+	CondSwap func(c ct.Bit, a, b *T)
+}
+
+// Rand is the randomness Shuffle needs.
+type Rand interface {
+	// Uint64N returns a random value in [0, n) in time independent of
+	// the value drawn.
+	Uint64N(n uint64) uint64
+	// Bit returns a random ct.Bit.
+	Bit() ct.Bit
+}
+
+// ForkRand is randomness that can also hand an independent generator to
+// another goroutine. *rng.Rand satisfies ForkRand[*rng.Rand].
+type ForkRand[R any] interface {
+	Rand
+	// Fork returns a new generator seeded from this one. Forking in a
+	// fixed order keeps a seeded run reproducible even though the
+	// children then run concurrently.
+	Fork() R
+}
+
+// DefaultMinSpan follows SONIC's default for elements of at most 128 bytes
+// (sortshuffle/par/bitonic.hpp, bitonic_options_default). SONIC lowers or
+// raises it for other element sizes; tune it with a benchmark.
+const DefaultMinSpan = 2048
+
+// Option configures one call of an algorithm.
+//
+// It takes and returns the configuration by value: passing a pointer to an
+// unknown function would make the configuration escape to the heap, and
+// the serial algorithms promise not to allocate.
+type Option func(config) config
+
+type config struct {
+	threads int
+	minSpan int
+}
+
+// Threads spreads the work over n goroutines. n <= 1 runs serially (the
+// default).
+func Threads(n int) Option {
+	return func(c config) config {
+		c.threads = n
+		return c
+	}
+}
+
+// MinSpan sets the smallest range worth splitting across goroutines;
+// smaller ranges run serially, since starting a goroutine costs more than
+// the work. n <= 0 means DefaultMinSpan. It has no effect without Threads.
+func MinSpan(n int) Option {
+	return func(c config) config {
+		c.minSpan = n
+		return c
+	}
+}
+
+func newConfig(opts []Option) config {
+	c := config{threads: 1, minSpan: DefaultMinSpan}
+	for _, o := range opts {
+		c = o(c)
+	}
+	if c.minSpan <= 0 {
+		c.minSpan = DefaultMinSpan
+	}
+	return c
+}
+
+func (c config) parallel() bool { return c.threads > 1 }
+
+// splitThreads divides a thread budget between two independent subtasks,
+// as SONIC's split_threads does.
+func splitThreads(threads int) (left, right int) {
+	left = threads / 2
+	right = threads - left
+	if left < 1 {
+		left = 1
+	}
+	return left, right
+}
+
+// both runs f on the current goroutine and g on a new one, and returns
+// when both are done.
+func both(f, g func()) {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		g()
+	}()
+	f()
+	wg.Wait()
+}
+
+// forRange calls body(i) for every i in [lo, hi). When the range is long
+// enough it is cut into one contiguous chunk per thread. The iterations
+// must be independent of each other.
+func forRange(lo, hi, threads, minSpan int, body func(i int)) {
+	n := hi - lo
+	if threads <= 1 || n < minSpan {
+		for i := lo; i < hi; i++ {
+			body(i)
+		}
+		return
+	}
+	chunk := (n + threads - 1) / threads
+	var wg sync.WaitGroup
+	for start := lo; start < hi; start += chunk {
+		end := min(start+chunk, hi)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := start; i < end; i++ {
+				body(i)
+			}
+		}()
+	}
+	wg.Wait()
+}

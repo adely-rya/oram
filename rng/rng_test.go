@@ -101,6 +101,24 @@ func TestBit(t *testing.T) {
 	}
 }
 
+// Children must differ from the parent and from each other, and forking
+// a seeded generator must be reproducible.
+func TestFork(t *testing.T) {
+	p := NewSeeded(seed(8))
+	a, b := p.Fork(), p.Fork()
+	pa := NewSeeded(seed(8))
+	a2, b2 := pa.Fork(), pa.Fork()
+	for i := 0; i < 100; i++ {
+		x, y, z := a.Uint64(), b.Uint64(), p.Uint64()
+		if x == y || x == z || y == z {
+			t.Fatal("forked generators collided with each other or the parent")
+		}
+		if x != a2.Uint64() || y != b2.Uint64() {
+			t.Fatal("forking the same seed in the same order gave different children")
+		}
+	}
+}
+
 func TestReadFillsBuffer(t *testing.T) {
 	r := NewSeeded(seed(7))
 	buf := make([]byte, 1000)
