@@ -84,7 +84,7 @@ every architecture you measure on:
 
 ```sh
 tools/ctcheck.sh ./ct 'ct\.Bit\.Mask$' 'ct\.Not$' 'ct\.IsZero$' 'ct\.Eq$' 'ct\.Less$' 'ct\.Select$'
-tools/ctcheck.sh ./tree 'tree\.Tree\.Node$' 'tree\.Tree\.Subtree$' 'tree\.Tree\.CommonDepth$' 'tree\.Depth$'
+tools/ctcheck.sh ./tree 'tree\.Tree\.Node$' 'tree\.Tree\.Subtree$' 'tree\.Tree\.CommonDepth$' 'tree\.Node\.Depth$'
 GOARCH=amd64 tools/ctcheck.sh ./ct 'ct\.Eq$'   # cross-check another architecture
 ```
 
