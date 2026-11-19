@@ -1,12 +1,13 @@
 // Package obliv provides oblivious algorithms: their sequence of memory
 // accesses depends only on public sizes, never on the data.
 //
-// Each algorithm works on any element type through caller-supplied
-// operations (Ops). Every algorithm runs serially by default and in
+// Each algorithm works on any element type through the functions it needs,
+// supplied by the caller: Sort takes a Less and a CondSwap, Compact and
+// Shuffle only a CondSwap. Every algorithm runs serially by default and in
 // parallel when given the Threads option:
 //
-//	obliv.Sort(xs, ops)                   // serial
-//	obliv.Sort(xs, ops, obliv.Threads(8)) // parallel
+//	obliv.Sort(xs, less, swap)                   // serial
+//	obliv.Sort(xs, less, swap, obliv.Threads(8)) // parallel
 //
 // The parallel versions run exactly the same network of (conditional)
 // swaps as the serial ones; they only run independent parts of it on
@@ -22,8 +23,10 @@
 // obliv パッケージはオブリビアスなアルゴリズムを提供する。メモリアクセスの列は
 // 公開された大きさだけで決まり、データには決して依存しない。
 //
-// どのアルゴリズムも、呼び出し側が渡す操作(Ops)を通して任意の要素型に使える。
-// 既定では逐次で動き、Threads オプションを渡すと並列で動く(上の例)。
+// どのアルゴリズムも、呼び出し側が渡す、そのアルゴリズムが必要とする関数だけを
+// 通して任意の要素型に使える。Sort は Less と CondSwap を、Compact と Shuffle は
+// CondSwap だけを受け取る。既定では逐次で動き、Threads オプションを渡すと並列で
+// 動く(上の例)。
 //
 // 並列版は逐次版とまったく同じ(条件付き)入れ替えのネットワークを実行し、その
 // うち独立な部分を別々のゴルーチンで走らせるだけである。そのため Sort と Compact
@@ -41,23 +44,43 @@ import (
 	"github.com/adely-rya/oram/ct"
 )
 
-// Ops are the operations the algorithms need on an element.
-// Both must be constant-time: their running time and memory accesses
-// must not depend on the element values or on the condition. With the
-// Threads option they are called concurrently on disjoint elements, so
-// they must not share mutable state.
+// Less reports whether *a orders strictly before *b (1) or not (0). It is
+// what Sort compares with.
 //
-// Ops はアルゴリズムが要素に対して必要とする操作。
-// どちらも定数時間でなければならない。実行時間とメモリアクセスが要素の値や
-// 条件に依存してはならない。Threads オプション付きでは重ならない要素に対して
-// 並行に呼ばれるので、書き換えられる状態を共有してはならない。
-type Ops[T any] struct {
-	// Less returns 1 if *a orders strictly before *b.
-	// Less は *a が *b より厳密に前に並ぶなら 1 を返す。
-	Less func(a, b *T) ct.Bit
-	// CondSwap swaps *a and *b in place if c == 1.
-	// CondSwap は c == 1 なら *a と *b をその場で入れ替える。
-	CondSwap func(c ct.Bit, a, b *T)
+// Like CondSwap, it must be constant-time: its running time and memory
+// accesses must not depend on the element values. With the Threads option
+// it is called concurrently on disjoint elements, so it must not share
+// mutable state.
+//
+// Less は *a が *b より厳密に前に並ぶなら 1 を、そうでなければ 0 を返す。Sort が
+// 比較に使う。
+//
+// CondSwap と同様に定数時間でなければならない。実行時間とメモリアクセスが要素の
+// 値に依存してはならない。Threads オプション付きでは重ならない要素に対して並行に
+// 呼ばれるので、書き換えられる状態を共有してはならない。
+type Less[T any] func(a, b *T) ct.Bit
+
+// CondSwap swaps *a and *b in place if c == 1 and leaves them unchanged if
+// c == 0, in time and with memory accesses independent of c and of the
+// values. Every algorithm here moves elements only through it.
+//
+// CondSwap は c == 1 なら *a と *b をその場で入れ替え、c == 0 ならそのままにする。
+// 時間とメモリアクセスは c にも値にも依存してはならない。ここのアルゴリズムは、
+// 要素をすべてこれを通して動かす。
+type CondSwap[T any] func(c ct.Bit, a, b *T)
+
+// LessUint64 is Less for uint64 elements.
+//
+// LessUint64 は uint64 の要素の Less。
+func LessUint64(a, b *uint64) ct.Bit { return ct.Less(*a, *b) }
+
+// SwapUint64 is CondSwap for uint64 elements.
+//
+// SwapUint64 は uint64 の要素の CondSwap。
+func SwapUint64(c ct.Bit, a, b *uint64) {
+	t := (*a ^ *b) & c.Mask()
+	*a ^= t
+	*b ^= t
 }
 
 // Rand is the randomness Shuffle needs.

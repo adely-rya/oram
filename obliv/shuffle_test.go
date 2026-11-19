@@ -30,7 +30,7 @@ func TestShuffleIsPermutation(t *testing.T) {
 	sizes = append(sizes, 1023, 1024, 1025, 4097)
 	for _, n := range sizes {
 		xs := identity(n)
-		Shuffle(xs, recOps, r)
+		Shuffle(xs, recSwap, r)
 		seen := make([]bool, n)
 		for _, x := range xs {
 			if x.Payload >= uint64(n) || seen[x.Payload] {
@@ -73,7 +73,7 @@ func TestShuffleIsUniform(t *testing.T) {
 		counts := map[string]int{}
 		for i := 0; i < trials; i++ {
 			xs := identity(n)
-			Shuffle(xs, recOps, r)
+			Shuffle(xs, recSwap, r)
 			counts[permIndex(xs)]++
 		}
 		if len(counts) != perms {
@@ -134,14 +134,11 @@ func TestShuffleTraceDependsOnlyOnLength(t *testing.T) {
 			size := unsafe.Sizeof(rec{})
 			pos := func(p *rec) int { return int((uintptr(unsafe.Pointer(p)) - base) / size) }
 			var tr [][2]int
-			ops := Ops[rec]{
-				Less: recLess,
-				CondSwap: func(c ct.Bit, a, b *rec) {
-					tr = append(tr, [2]int{pos(a), pos(b)})
-					recSwap(c, a, b)
-				},
+			swap := func(c ct.Bit, a, b *rec) {
+				tr = append(tr, [2]int{pos(a), pos(b)})
+				recSwap(c, a, b)
 			}
-			Shuffle(xs, ops, testRand(seed))
+			Shuffle(xs, swap, testRand(seed))
 			return tr
 		}
 		ref := trace(10)
@@ -155,8 +152,8 @@ func TestShuffleTraceDependsOnlyOnLength(t *testing.T) {
 
 func TestShuffleIsReproducibleWithSeed(t *testing.T) {
 	a, b := identity(100), identity(100)
-	Shuffle(a, recOps, testRand(4))
-	Shuffle(b, recOps, testRand(4))
+	Shuffle(a, recSwap, testRand(4))
+	Shuffle(b, recSwap, testRand(4))
 	if !slices.Equal(a, b) {
 		t.Fatal("the same seed produced different shuffles")
 	}
@@ -166,7 +163,7 @@ func TestShuffleIsReproducibleWithSeed(t *testing.T) {
 func TestShuffleAllocations(t *testing.T) {
 	xs := identity(1000)
 	r := testRand(5)
-	allocs := testing.AllocsPerRun(10, func() { Shuffle(xs, recOps, r) })
+	allocs := testing.AllocsPerRun(10, func() { Shuffle(xs, recSwap, r) })
 	if allocs > 1 {
 		t.Fatalf("Shuffle allocated %v times per run, want at most 1", allocs)
 	}
@@ -179,7 +176,7 @@ func BenchmarkShuffle(b *testing.B) {
 			b.Run(strconv.Itoa(n)+"/threads="+strconv.Itoa(th), func(b *testing.B) {
 				r := testRand(6)
 				for i := 0; i < b.N; i++ {
-					Shuffle(xs, recOps, r, Threads(th))
+					Shuffle(xs, recSwap, r, Threads(th))
 				}
 			})
 		}
@@ -190,7 +187,7 @@ func TestShuffleParallelIsPermutation(t *testing.T) {
 	for _, pc := range parConfigs {
 		for _, n := range parSizes {
 			xs := identity(n)
-			Shuffle(xs, recOps, testRand(byte(n)), pc.opts...)
+			Shuffle(xs, recSwap, testRand(byte(n)), pc.opts...)
 			seen := make([]bool, n)
 			for _, x := range xs {
 				if x.Payload >= uint64(n) || seen[x.Payload] || x.Key != x.Payload*7 {
@@ -206,8 +203,8 @@ func TestShuffleParallelIsPermutation(t *testing.T) {
 // parallel run must be reproducible despite the goroutines.
 func TestShuffleParallelIsReproducibleWithSeed(t *testing.T) {
 	a, b := identity(1000), identity(1000)
-	Shuffle(a, recOps, testRand(7), Threads(8), MinSpan(4))
-	Shuffle(b, recOps, testRand(7), Threads(8), MinSpan(4))
+	Shuffle(a, recSwap, testRand(7), Threads(8), MinSpan(4))
+	Shuffle(b, recSwap, testRand(7), Threads(8), MinSpan(4))
 	if !slices.Equal(a, b) {
 		t.Fatal("the same seed produced different parallel shuffles")
 	}
@@ -223,7 +220,7 @@ func TestShuffleParallelIsUniform(t *testing.T) {
 		counts := map[string]int{}
 		for i := 0; i < trials; i++ {
 			xs := identity(n)
-			Shuffle(xs, recOps, r.Fork(), Threads(2), MinSpan(4))
+			Shuffle(xs, recSwap, r.Fork(), Threads(2), MinSpan(4))
 			counts[permIndex(xs)]++
 		}
 		if len(counts) != perms {
@@ -247,8 +244,8 @@ func TestShuffleParallelTouchesSamePairs(t *testing.T) {
 	for _, n := range pairTestSizes {
 		checkSamePairs(t, "Shuffle", n,
 			func() []rec { return identity(n) },
-			func(xs []rec, ops Ops[rec]) { Shuffle(xs, ops, testRand(1)) },
-			func(xs []rec, ops Ops[rec]) { Shuffle(xs, ops, testRand(2), pairTestOpts...) },
+			func(xs []rec, f recFuncs) { Shuffle(xs, f.swap, testRand(1)) },
+			func(xs []rec, f recFuncs) { Shuffle(xs, f.swap, testRand(2), pairTestOpts...) },
 		)
 	}
 }

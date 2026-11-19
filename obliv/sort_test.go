@@ -29,8 +29,6 @@ func recSwap(c ct.Bit, a, b *rec) {
 	b.Payload ^= t
 }
 
-var recOps = Ops[rec]{Less: recLess, CondSwap: recSwap}
-
 func randRecs(r *rand.Rand, n int, keyRange uint64) []rec {
 	xs := make([]rec, n)
 	for i := range xs {
@@ -85,7 +83,7 @@ func TestSortRandom(t *testing.T) {
 		for _, keyRange := range []uint64{1 << 62, 4} { // distinct-ish and many duplicates
 			in := randRecs(r, n, keyRange)
 			got := slices.Clone(in)
-			Sort(got, recOps)
+			Sort(got, recLess, recSwap)
 			checkSorted(t, in, got)
 		}
 	}
@@ -101,7 +99,7 @@ func TestSortPresortedAndReversed(t *testing.T) {
 		}
 		for _, in := range [][]rec{asc, desc} {
 			got := slices.Clone(in)
-			Sort(got, recOps)
+			Sort(got, recLess, recSwap)
 			checkSorted(t, in, got)
 		}
 	}
@@ -119,7 +117,7 @@ func TestSortZeroOnePrinciple(t *testing.T) {
 				xs[i] = rec{Key: uint64(mask >> i & 1)}
 				ones += mask >> i & 1
 			}
-			Sort(xs, recOps)
+			Sort(xs, recLess, recSwap)
 			for i := range xs {
 				want := uint64(0)
 				if i >= n-ones {
@@ -145,13 +143,13 @@ func (tr *trace) pos(p *rec) int {
 	return int((uintptr(unsafe.Pointer(p)) - tr.base) / unsafe.Sizeof(rec{}))
 }
 
-func tracedOps(tr *trace) Ops[rec] {
-	return Ops[rec]{
-		Less: func(a, b *rec) ct.Bit {
+func tracedFuncs(tr *trace) recFuncs {
+	return recFuncs{
+		less: func(a, b *rec) ct.Bit {
 			tr.less = append(tr.less, [2]int{tr.pos(a), tr.pos(b)})
 			return recLess(a, b)
 		},
-		CondSwap: func(c ct.Bit, a, b *rec) {
+		swap: func(c ct.Bit, a, b *rec) {
 			tr.swaps = append(tr.swaps, [2]int{tr.pos(a), tr.pos(b)})
 			recSwap(c, a, b)
 		},
@@ -160,7 +158,8 @@ func tracedOps(tr *trace) Ops[rec] {
 
 func runTraced(xs []rec) *trace {
 	tr := &trace{base: uintptr(unsafe.Pointer(unsafe.SliceData(xs)))}
-	Sort(xs, tracedOps(tr))
+	f := tracedFuncs(tr)
+	Sort(xs, f.less, f.swap)
 	return tr
 }
 
@@ -223,7 +222,7 @@ func TestSortComparatorCount(t *testing.T) {
 func TestSortNoAllocations(t *testing.T) {
 	r := rand.New(rand.NewPCG(3, 3))
 	xs := randRecs(r, 1000, 1<<62)
-	allocs := testing.AllocsPerRun(10, func() { Sort(xs, recOps) })
+	allocs := testing.AllocsPerRun(10, func() { Sort(xs, recLess, recSwap) })
 	if allocs != 0 {
 		t.Fatalf("Sort allocated %v times per run, want 0", allocs)
 	}
@@ -237,7 +236,7 @@ func BenchmarkSort(b *testing.B) {
 			b.Run(strconv.Itoa(n)+"/threads="+strconv.Itoa(th), func(b *testing.B) {
 				for i := 0; i < b.N; i++ {
 					copy(xs, src)
-					Sort(xs, recOps, Threads(th))
+					Sort(xs, recLess, recSwap, Threads(th))
 				}
 			})
 		}
@@ -252,9 +251,9 @@ func TestSortParallelMatchesSerial(t *testing.T) {
 		for _, n := range parSizes {
 			in := randRecs(r, n, 16) // many duplicates: equal keys expose ordering differences
 			want := slices.Clone(in)
-			Sort(want, recOps)
+			Sort(want, recLess, recSwap)
 			got := slices.Clone(in)
-			Sort(got, recOps, pc.opts...)
+			Sort(got, recLess, recSwap, pc.opts...)
 			if !slices.Equal(got, want) {
 				t.Fatalf("%s n=%d: parallel Sort differs from serial Sort", pc.name, n)
 			}
@@ -267,8 +266,8 @@ func TestSortParallelTouchesSamePairs(t *testing.T) {
 	for _, n := range pairTestSizes {
 		checkSamePairs(t, "Sort", n,
 			func() []rec { return randRecs(r, n, 1<<62) },
-			func(xs []rec, ops Ops[rec]) { Sort(xs, ops) },
-			func(xs []rec, ops Ops[rec]) { Sort(xs, ops, pairTestOpts...) },
+			func(xs []rec, f recFuncs) { Sort(xs, f.less, f.swap) },
+			func(xs []rec, f recFuncs) { Sort(xs, f.less, f.swap, pairTestOpts...) },
 		)
 	}
 }

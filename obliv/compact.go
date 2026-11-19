@@ -13,7 +13,7 @@ import (
 //
 // The positions it swaps depend only on len(xs); the marks only decide
 // whether each swap happens. The order of the unmarked elements left at
-// the back is unspecified. ops.Less is not used.
+// the back is unspecified.
 //
 // Unlike SONIC, it counts marks in a range on the fly instead of building
 // a prefix-sum array, so run serially it allocates nothing. marks is not
@@ -28,24 +28,23 @@ import (
 // と同じアルゴリズム)。
 //
 // 入れ替える位置は len(xs) だけで決まり、印は各入れ替えを行うかどうかだけを
-// 決める。後ろに残る印の無い要素の順序は不定。ops.Less は使わない。
+// 決める。後ろに残る印の無い要素の順序は不定。
 //
 // SONIC と違い、累積和の配列を作らず区間の印をその場で数えるので、逐次で動かす
 // ときはアロケーションしない。marks は書き換えず、要素の元の位置を指す。
 //
 // Threads を付けると独立な部分を並行に走らせる(パッケージの説明を参照)。
 // 結果は逐次版と同一である。
-func Compact[T any](xs []T, marks []ct.Bit, ops Ops[T], opts ...Option) {
+func Compact[T any](xs []T, marks []ct.Bit, swap CondSwap[T], opts ...Option) {
 	if len(marks) != len(xs) {
 		panic("obliv: Compact length mismatch")
 	}
 	c := newConfig(opts)
 	if !c.parallel() {
-		orCompact(xs, marks, 0, len(xs), &ops)
+		orCompact(xs, marks, 0, len(xs), swap)
 		return
 	}
-	parallelOps := ops // see Sort: confines the heap allocation to this path / Sort を参照:アロケーションを並列の経路に限る
-	orCompactPar(xs, marks, 0, len(xs), &parallelOps, c.threads, c.minSpan)
+	orCompactPar(xs, marks, 0, len(xs), swap, c.threads, c.minSpan)
 }
 
 // countMarks returns how many of marks[lo:lo+n] are 1.
@@ -82,7 +81,7 @@ func countMarks(marks []ct.Bit, lo, n int) uint64 {
 // 最後のループで、i >= leftMarked の位置 i と i+rightLen を入れ替える。これで右の
 // 部分の最初の印付き要素が範囲の末尾から左の部分の印付き要素の直後に移り、残りは
 // 既に位置 leftLen 以降に続いている。
-func orCompact[T any](xs []T, marks []ct.Bit, lo, n int, ops *Ops[T]) {
+func orCompact[T any](xs []T, marks []ct.Bit, lo, n int, swap CondSwap[T]) {
 	if n <= 1 {
 		return
 	}
@@ -90,13 +89,13 @@ func orCompact[T any](xs []T, marks []ct.Bit, lo, n int, ops *Ops[T]) {
 	var leftMarked uint64 // secret / 秘密
 	if leftLen > 0 {
 		leftMarked = countMarks(marks, lo, leftLen)
-		orCompact(xs, marks, lo, leftLen, ops)
+		orCompact(xs, marks, lo, leftLen, swap)
 	}
-	orOffCompact(xs, marks, lo+leftLen, rightLen, rightPartOffset(leftLen, rightLen, leftMarked), ops)
+	orOffCompact(xs, marks, lo+leftLen, rightLen, rightPartOffset(leftLen, rightLen, leftMarked), swap)
 
 	for i := 0; i < leftLen; i++ {
-		swap := ct.Not(ct.Less(uint64(i), leftMarked)) // i >= leftMarked
-		ops.CondSwap(swap, &xs[lo+i], &xs[lo+i+rightLen])
+		doSwap := ct.Not(ct.Less(uint64(i), leftMarked)) // i >= leftMarked
+		swap(doSwap, &xs[lo+i], &xs[lo+i+rightLen])
 	}
 }
 
@@ -146,7 +145,7 @@ func rightPartOffset(leftLen, rightLen int, leftMarked uint64) uint64 {
 // 各半分を、印付き要素が正しい列に来るようなオフセットで再帰的に詰める
 // (newOffCompactStep)。列とは位置のペア (i, i+half) のこと。最後のループで、
 // 要素が間違った半分に入っている列だけ、2つの半分を入れ替える。
-func orOffCompact[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, ops *Ops[T]) {
+func orOffCompact[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, swap CondSwap[T]) {
 	if n <= 1 {
 		return
 	}
@@ -155,17 +154,17 @@ func orOffCompact[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, ops *
 		// flipped when the target position is 1 instead of 0.
 		// 右だけに印があれば(先頭に持ってくるため)入れ替える。目標の位置が
 		// 0 ではなく 1 なら、その判定を反転する。
-		swap := (ct.Not(marks[lo]) & marks[lo+1]) ^ ct.Bit(offset)
-		ops.CondSwap(swap, &xs[lo], &xs[lo+1])
+		doSwap := (ct.Not(marks[lo]) & marks[lo+1]) ^ ct.Bit(offset)
+		swap(doSwap, &xs[lo], &xs[lo+1])
 		return
 	}
 
 	half := n / 2
 	step := newOffCompactStep(offset, uint64(half), countMarks(marks, lo, half))
-	orOffCompact(xs, marks, lo, half, step.leftOffset, ops)
-	orOffCompact(xs, marks, lo+half, half, step.rightOffset, ops)
+	orOffCompact(xs, marks, lo, half, step.leftOffset, swap)
+	orOffCompact(xs, marks, lo+half, half, step.rightOffset, swap)
 	for i := 0; i < half; i++ {
-		ops.CondSwap(step.swapColumn(i), &xs[lo+i], &xs[lo+i+half])
+		swap(step.swapColumn(i), &xs[lo+i], &xs[lo+i+half])
 	}
 }
 
@@ -213,9 +212,9 @@ func (s offCompactStep) swapColumn(i int) ct.Bit {
 //
 // orCompactPar は、左右の部分を並行に詰め(互いに重ならない)、最後の入れ替えの
 // ループをスレッドに分ける orCompact。
-func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, ops *Ops[T], threads, minSpan int) {
+func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, swap CondSwap[T], threads, minSpan int) {
 	if threads <= 1 || n < minSpan {
-		orCompact(xs, marks, lo, n, ops)
+		orCompact(xs, marks, lo, n, swap)
 		return
 	}
 	leftLen, rightLen := splitForCompact(n)
@@ -237,15 +236,15 @@ func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, ops *Ops[T], threads
 	both(
 		func() {
 			if leftLen > 0 {
-				orCompactPar(xs, marks, lo, leftLen, ops, leftThreads, minSpan)
+				orCompactPar(xs, marks, lo, leftLen, swap, leftThreads, minSpan)
 			}
 		},
-		func() { orOffCompactPar(xs, marks, lo+leftLen, rightLen, rightOffset, ops, rightThreads, minSpan) },
+		func() { orOffCompactPar(xs, marks, lo+leftLen, rightLen, rightOffset, swap, rightThreads, minSpan) },
 	)
 
 	forRange(0, leftLen, threads, minSpan, func(i int) {
-		swap := ct.Not(ct.Less(uint64(i), leftMarked))
-		ops.CondSwap(swap, &xs[lo+i], &xs[lo+i+rightLen])
+		doSwap := ct.Not(ct.Less(uint64(i), leftMarked))
+		swap(doSwap, &xs[lo+i], &xs[lo+i+rightLen])
 	})
 }
 
@@ -254,7 +253,7 @@ func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, ops *Ops[T], threads
 //
 // orOffCompactPar は、2つの半分を並行に詰め、列のループをスレッドに分ける
 // orOffCompact。
-func orOffCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, ops *Ops[T], threads, minSpan int) {
+func orOffCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, swap CondSwap[T], threads, minSpan int) {
 	// n <= 2 must go to the serial code: its length-2 base case uses a
 	// different swap rule from the general step (equivalent for
 	// compaction, but it orders the unmarked elements differently), and we
@@ -263,7 +262,7 @@ func orOffCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, op
 	// ステップと異なる入れ替えの規則を使う(詰める結果としては同等だが、印の無い
 	// 要素の並びが変わる)。逐次版と同一の結果を約束しているため。
 	if threads <= 1 || n < minSpan || n <= 2 {
-		orOffCompact(xs, marks, lo, n, offset, ops)
+		orOffCompact(xs, marks, lo, n, offset, swap)
 		return
 	}
 	half := n / 2
@@ -271,10 +270,10 @@ func orOffCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, offset uint64, op
 
 	leftThreads, rightThreads := splitThreads(threads)
 	both(
-		func() { orOffCompactPar(xs, marks, lo, half, step.leftOffset, ops, leftThreads, minSpan) },
-		func() { orOffCompactPar(xs, marks, lo+half, half, step.rightOffset, ops, rightThreads, minSpan) },
+		func() { orOffCompactPar(xs, marks, lo, half, step.leftOffset, swap, leftThreads, minSpan) },
+		func() { orOffCompactPar(xs, marks, lo+half, half, step.rightOffset, swap, rightThreads, minSpan) },
 	)
 	forRange(0, half, threads, minSpan, func(i int) {
-		ops.CondSwap(step.swapColumn(i), &xs[lo+i], &xs[lo+i+half])
+		swap(step.swapColumn(i), &xs[lo+i], &xs[lo+i+half])
 	})
 }

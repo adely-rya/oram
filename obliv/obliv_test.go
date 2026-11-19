@@ -16,6 +16,13 @@ import (
 
 var _ ForkRand[*rng.Rand] = (*rng.Rand)(nil)
 
+// recFuncs bundles the two functions the tests pass around, so that a test
+// helper can hand both to whichever algorithm it runs.
+type recFuncs struct {
+	less Less[rec]
+	swap CondSwap[rec]
+}
+
 // parConfig is one way of calling an algorithm. Small MinSpan values
 // force the parallel code paths even on short inputs, which is where the
 // boundary cases are.
@@ -60,12 +67,12 @@ func newPairRecorder(xs []rec) *pairRecorder {
 	return &pairRecorder{base: uintptr(unsafe.Pointer(unsafe.SliceData(xs)))}
 }
 
-func (pr *pairRecorder) ops() Ops[rec] {
+func (pr *pairRecorder) funcs() recFuncs {
 	size := unsafe.Sizeof(rec{})
 	pos := func(p *rec) int { return int((uintptr(unsafe.Pointer(p)) - pr.base) / size) }
-	return Ops[rec]{
-		Less: recLess,
-		CondSwap: func(c ct.Bit, a, b *rec) {
+	return recFuncs{
+		less: recLess,
+		swap: func(c ct.Bit, a, b *rec) {
 			pr.mu.Lock()
 			pr.pairs = append(pr.pairs, [2]int{pos(a), pos(b)})
 			pr.mu.Unlock()
@@ -91,12 +98,12 @@ func (pr *pairRecorder) sorted() [][2]int {
 // checkSamePairs runs serial once and parallel twice (on fresh inputs from
 // mk) and fails unless all three touched the same multiset of pairs.
 func checkSamePairs(t *testing.T, name string, n int, mk func() []rec,
-	serial, parallel func(xs []rec, ops Ops[rec])) {
+	serial, parallel func(xs []rec, f recFuncs)) {
 	t.Helper()
-	run := func(f func(xs []rec, ops Ops[rec])) [][2]int {
+	run := func(f func(xs []rec, fs recFuncs)) [][2]int {
 		xs := mk()
 		pr := newPairRecorder(xs)
-		f(xs, pr.ops())
+		f(xs, pr.funcs())
 		return pr.sorted()
 	}
 	s, p1, p2 := run(serial), run(parallel), run(parallel)
@@ -125,10 +132,10 @@ func newConcurrencyProbe() *concurrencyProbe {
 	return &concurrencyProbe{met: make(chan struct{})}
 }
 
-func (cp *concurrencyProbe) ops() Ops[rec] {
-	return Ops[rec]{
-		Less: recLess,
-		CondSwap: func(c ct.Bit, a, b *rec) {
+func (cp *concurrencyProbe) funcs() recFuncs {
+	return recFuncs{
+		less: recLess,
+		swap: func(c ct.Bit, a, b *rec) {
 			if cp.inFlight.Add(1) >= 2 {
 				cp.once.Do(func() { close(cp.met) })
 			}
@@ -159,14 +166,14 @@ func (cp *concurrencyProbe) sawConcurrency() bool {
 func TestThreadsRunConcurrently(t *testing.T) {
 	const n = 4096
 	opts := []Option{Threads(4), MinSpan(64)}
-	cases := map[string]func(ops Ops[rec]){
-		"Sort":    func(ops Ops[rec]) { Sort(identity(n), ops, opts...) },
-		"Compact": func(ops Ops[rec]) { Compact(identity(n), make([]ct.Bit, n), ops, opts...) },
-		"Shuffle": func(ops Ops[rec]) { Shuffle(identity(n), ops, testRand(3), opts...) },
+	cases := map[string]func(f recFuncs){
+		"Sort":    func(f recFuncs) { Sort(identity(n), f.less, f.swap, opts...) },
+		"Compact": func(f recFuncs) { Compact(identity(n), make([]ct.Bit, n), f.swap, opts...) },
+		"Shuffle": func(f recFuncs) { Shuffle(identity(n), f.swap, testRand(3), opts...) },
 	}
 	for name, run := range cases {
 		cp := newConcurrencyProbe()
-		run(cp.ops())
+		run(cp.funcs())
 		if !cp.sawConcurrency() {
 			t.Errorf("%s with Threads(4): CondSwap never ran on two goroutines at once", name)
 		}
