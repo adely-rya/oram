@@ -86,11 +86,8 @@ func orCompact[T any](xs []T, marks []ct.Bit, lo, n int, swap CondSwap[T]) {
 		return
 	}
 	leftLen, rightLen := splitForCompact(n)
-	var leftMarked uint64 // secret / 秘密
-	if leftLen > 0 {
-		leftMarked = countMarks(marks, lo, leftLen)
-		orCompact(xs, marks, lo, leftLen, swap)
-	}
+	leftMarked := countMarks(marks, lo, leftLen) // secret / 秘密
+	orCompact(xs, marks, lo, leftLen, swap)
 	orOffCompact(xs, marks, lo+leftLen, rightLen, rightPartOffset(leftLen, rightLen, leftMarked), swap)
 
 	for i := 0; i < leftLen; i++ {
@@ -218,10 +215,7 @@ func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, swap CondSwap[T], th
 		return
 	}
 	leftLen, rightLen := splitForCompact(n)
-	var leftMarked uint64
-	if leftLen > 0 {
-		leftMarked = countMarks(marks, lo, leftLen)
-	}
+	leftMarked := countMarks(marks, lo, leftLen)
 	rightOffset := rightPartOffset(leftLen, rightLen, leftMarked)
 
 	// The right part is never shorter than the left one; when the left one
@@ -234,11 +228,7 @@ func orCompactPar[T any](xs []T, marks []ct.Bit, lo, n int, swap CondSwap[T], th
 		leftThreads, rightThreads = 1, threads
 	}
 	both(
-		func() {
-			if leftLen > 0 {
-				orCompactPar(xs, marks, lo, leftLen, swap, leftThreads, minSpan)
-			}
-		},
+		func() { orCompactPar(xs, marks, lo, leftLen, swap, leftThreads, minSpan) },
 		func() { orOffCompactPar(xs, marks, lo+leftLen, rightLen, rightOffset, swap, rightThreads, minSpan) },
 	)
 

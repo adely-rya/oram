@@ -75,10 +75,9 @@ func bound(balls, bins, lambda uint64) (float64, error) {
 	gamma := -math.Log(1.0 / (s * math.Pow(2.0, l)))
 	// bins·2^lambda must be a finite float64; otherwise the formula yields
 	// NaN, which converts to an implementation-dependent integer (2^63 on
-	// amd64). The C++ order of operations is kept for its golden values.
+	// amd64).
 	// bins·2^lambda は有限の float64 でなければならない。そうでないと式が NaN
-	// になり、整数への変換が実装依存になる(amd64 では 2^63)。正解値と合わせる
-	// ため、演算の順序は C++ のままにしてある。
+	// になり、整数への変換が実装依存になる(amd64 では 2^63)。
 	if math.IsInf(gamma, 0) {
 		return 0, fmt.Errorf("ballsbins: bins·2^lambda overflows float64 (bins=%d, lambda=%d)", bins, lambda)
 	}

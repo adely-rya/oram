@@ -81,10 +81,10 @@ var (
 // Sealer を共有しなければならない。nonce の衝突は鍵ごとの性質なので、Nonce96 の
 // 上限はそれらの Store の暗号化の回数を合算して数える必要がある。
 type Sealer struct {
-	aead      cipher.AEAD
-	nonceSize int
-	budget    uint64 // seals allowed under this key; 0 means unlimited / この鍵で許す回数。0 は無制限
-	used      atomic.Uint64
+	aead   cipher.AEAD
+	nonce  NonceSize
+	budget uint64 // seals allowed under this key; 0 means unlimited / この鍵で許す回数。0 は無制限
+	used   atomic.Uint64
 }
 
 // NewSealer returns a Sealer for key using the AEAD selected by nonce.
@@ -108,28 +108,28 @@ func NewSealer(key Key, nonce NonceSize) (*Sealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sealer{aead: aead, nonceSize: int(nonce), budget: budget}, nil
+	return &Sealer{aead: aead, nonce: nonce, budget: budget}, nil
 }
 
 // NonceSize returns the nonce size the Sealer was made with.
 //
 // NonceSize は、Sealer を作ったときの nonce の長さを返す。
-func (k *Sealer) NonceSize() NonceSize { return NonceSize(k.nonceSize) }
+func (s *Sealer) NonceSize() NonceSize { return s.nonce }
 
 // SealedRecordSize returns the inner record size needed to seal plain bytes.
 //
 // SealedRecordSize は、plain バイトを暗号化するのに必要な内側のレコードの大きさを
 // 返す。
-func (k *Sealer) SealedRecordSize(plain int) int { return plain + k.NonceSize().Overhead() }
+func (s *Sealer) SealedRecordSize(plain int) int { return plain + s.NonceSize().Overhead() }
 
 // spendNonce counts one seal against the key's budget.
 //
 // spendNonce は、鍵の上限に対して暗号化1回分を数える。
-func (k *Sealer) spendNonce() error {
-	if k.budget == 0 {
+func (s *Sealer) spendNonce() error {
+	if s.budget == 0 {
 		return nil
 	}
-	if k.used.Add(1) > k.budget {
+	if s.used.Add(1) > s.budget {
 		return ErrNonceBudget
 	}
 	return nil
@@ -159,7 +159,7 @@ func (k *Sealer) spendNonce() error {
 //     脅威モデルは semi-honest である。
 type Sealed struct {
 	inner  Store
-	key    *Sealer
+	sealer *Sealer
 	domain uint64
 	// bufs holds scratch buffers of inner.RecordSize()+aadSize bytes: an
 	// inner record, then the additional data. Pooling them keeps reads and
@@ -177,20 +177,20 @@ type Sealed struct {
 const aadSize = 16
 
 // Seal wraps inner so that its records hold sealed plaintexts, each
-// key.NonceSize().Overhead() bytes shorter than an inner record. An inner
+// sealer.NonceSize().Overhead() bytes shorter than an inner record. An inner
 // record is laid out as nonce || ciphertext || tag. domain separates
 // stores that share a key (for example a tree's data and its metadata).
 //
 // Seal は inner を包み、そのレコードに暗号化した平文を入れる。平文は内側の
-// レコードより key.NonceSize().Overhead() バイト短い。内側のレコードの並びは
+// レコードより sealer.NonceSize().Overhead() バイト短い。内側のレコードの並びは
 // nonce || 暗号文 || タグ。domain は、鍵を共有する Store どうし(たとえば木の
 // データとそのメタデータ)を区別する。
-func Seal(inner Store, key *Sealer, domain uint64) (*Sealed, error) {
-	if inner.RecordSize() <= key.NonceSize().Overhead() {
+func Seal(inner Store, sealer *Sealer, domain uint64) (*Sealed, error) {
+	if inner.RecordSize() <= sealer.NonceSize().Overhead() {
 		return nil, fmt.Errorf("core: inner records of %d bytes leave no room for plaintext (overhead %d)",
-			inner.RecordSize(), key.NonceSize().Overhead())
+			inner.RecordSize(), sealer.NonceSize().Overhead())
 	}
-	s := &Sealed{inner: inner, key: key, domain: domain}
+	s := &Sealed{inner: inner, sealer: sealer, domain: domain}
 	bufSize := inner.RecordSize() + aadSize
 	s.bufs.New = func() any {
 		b := make([]byte, bufSize)
@@ -200,7 +200,7 @@ func Seal(inner Store, key *Sealer, domain uint64) (*Sealed, error) {
 }
 
 func (s *Sealed) Len() uint64     { return s.inner.Len() }
-func (s *Sealed) RecordSize() int { return s.inner.RecordSize() - s.key.NonceSize().Overhead() }
+func (s *Sealed) RecordSize() int { return s.inner.RecordSize() - s.sealer.NonceSize().Overhead() }
 
 // Raw returns the store holding the ciphertext.
 //
@@ -231,19 +231,19 @@ func (s *Sealed) WriteAt(i uint64, src []byte) error {
 	if err := checkAccess(s, i, src); err != nil {
 		return err
 	}
-	if err := s.key.spendNonce(); err != nil {
+	if err := s.sealer.spendNonce(); err != nil {
 		return err
 	}
 	buf, record, aad := s.scratch(i)
 	defer s.bufs.Put(buf)
-	nonceSize := s.key.nonceSize
+	nonceSize := int(s.sealer.nonce)
 	nonce := record[:nonceSize]
 	rand.Read(nonce) // never fails (since Go 1.24 it aborts the program instead) / 失敗しない(Go 1.24 以降は失敗する代わりにプログラムを止める)
 	// Seal appends ciphertext||tag right after the nonce; record has exactly
 	// the capacity for it, so nothing is allocated.
 	// Seal は nonce の直後に 暗号文||タグ を追記する。record にはちょうどその
 	// 容量があるので、何も確保されない。
-	s.key.aead.Seal(record[nonceSize:nonceSize], nonce, src, aad)
+	s.sealer.aead.Seal(record[nonceSize:nonceSize], nonce, src, aad)
 	return s.inner.WriteAt(i, record)
 }
 
@@ -260,9 +260,9 @@ func (s *Sealed) ReadAt(i uint64, dst []byte) error {
 	if err := s.inner.ReadAt(i, record); err != nil {
 		return err
 	}
-	nonceSize := s.key.nonceSize
+	nonceSize := int(s.sealer.nonce)
 	nonce, sealed := record[:nonceSize], record[nonceSize:]
-	if _, err := s.key.aead.Open(dst[:0], nonce, sealed, aad); err != nil {
+	if _, err := s.sealer.aead.Open(dst[:0], nonce, sealed, aad); err != nil {
 		return fmt.Errorf("%w: record %d", ErrAuth, i)
 	}
 	return nil

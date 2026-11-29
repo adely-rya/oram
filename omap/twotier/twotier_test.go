@@ -102,7 +102,7 @@ func TestBuildInvariants(t *testing.T) {
 							if s.item.Real == 0 {
 								continue
 							}
-							if got := f.binIndex(domain, s.item.Key); got != uint64(b) {
+							if got := f.binIndex(domain, s.item.Key, new([16]byte)); got != uint64(b) {
 								t.Fatalf("M=%d n=%d: key %d in tier %d bin %d, PRF says %d", binSize, n, s.item.Key, tier, b, got)
 							}
 							if tier == 1 {
@@ -289,7 +289,7 @@ func TestBuildTraceDependsOnlyOnSizes(t *testing.T) {
 		crowded := randomItems(r, n, 1)
 		k := uint64(1 << 40)
 		for i := range crowded {
-			for f.binIndex(domainTier1, k) >= 4 {
+			for f.binIndex(domainTier1, k, new([16]byte)) >= 4 {
 				k++
 			}
 			crowded[i].Key, crowded[i].Real = k, 1

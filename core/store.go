@@ -27,6 +27,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"math"
 )
 
 // Store is a fixed number of fixed-size byte records, addressed by index.
@@ -105,8 +106,7 @@ func storeBytes(n uint64, recordSize int) (int, error) {
 	if n == 0 || recordSize <= 0 {
 		return 0, fmt.Errorf("core: need a positive record count and size, got n=%d size=%d", n, recordSize)
 	}
-	const maxInt = int(^uint(0) >> 1)
-	if n > uint64(maxInt/recordSize) {
+	if n > uint64(math.MaxInt/recordSize) {
 		return 0, fmt.Errorf("core: %d records of %d bytes is too large", n, recordSize)
 	}
 	return int(n) * recordSize, nil

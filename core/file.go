@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"os"
 )
 
@@ -48,14 +47,11 @@ func (f *File) ReadAt(i uint64, dst []byte) error {
 	if err := checkAccess(f, i, dst); err != nil {
 		return err
 	}
-	k, err := f.f.ReadAt(dst, int64(i)*int64(f.size))
-	if err != nil {
-		return err
-	}
-	if k != f.size {
-		return fmt.Errorf("core: short read of record %d: %d of %d bytes", i, k, f.size)
-	}
-	return nil
+	// os.File.ReadAt returns an error whenever it reads fewer bytes.
+	//
+	// os.File.ReadAt は読んだバイトが足りなければ必ずエラーを返す。
+	_, err := f.f.ReadAt(dst, int64(i)*int64(f.size))
+	return err
 }
 
 func (f *File) WriteAt(i uint64, src []byte) error {

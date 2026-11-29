@@ -181,13 +181,12 @@ func (c config) parallel() bool { return c.threads > 1 }
 //
 // splitThreads は、スレッドの予算を2つの独立な部分仕事に分ける(SONIC の
 // split_threads と同じ)。
+//
+// Callers have at least 2 threads, so both halves get at least 1.
+//
+// 呼ぶ側は 2 スレッド以上を持つので、どちらにも 1 以上が回る。
 func splitThreads(threads int) (left, right int) {
-	left = threads / 2
-	right = threads - left
-	if left < 1 {
-		left = 1
-	}
-	return left, right
+	return threads / 2, threads - threads/2
 }
 
 // both runs f on the current goroutine and g on a new one, and returns
@@ -197,11 +196,7 @@ func splitThreads(threads int) (left, right int) {
 // から戻る。
 func both(f, g func()) {
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		g()
-	}()
+	wg.Go(g)
 	f()
 	wg.Wait()
 }
@@ -224,13 +219,11 @@ func forRange(lo, hi, threads, minSpan int, body func(i int)) {
 	var wg sync.WaitGroup
 	for start := lo; start < hi; start += chunk {
 		end := min(start+chunk, hi)
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for i := start; i < end; i++ {
 				body(i)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

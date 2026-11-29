@@ -100,7 +100,7 @@ func (t Tree) LeafCount() uint64 { return 1 << shift(t.height) }
 // NodeCount returns 2^(Height+1) - 1.
 //
 // NodeCount は 2^(Height+1) - 1 を返す。
-func (t Tree) NodeCount() uint64 { return 2<<t.height - 1 }
+func (t Tree) NodeCount() uint64 { return 2<<shift(t.height) - 1 }
 
 // Node returns the node at depth on the path from the root to leaf.
 //

@@ -11,7 +11,8 @@ import "github.com/adely-rya/oram/ct"
 // It marks a random half of the elements, compacts them to the front, and
 // shuffles each half recursively. The positions it swaps depend only on
 // len(xs); the randomness only decides whether each swap happens. It
-// performs O(n log² n) swaps and allocates one array of n marks.
+// performs O(n log² n) swaps and allocates one array of n marks (see
+// ShuffleWith to pass it in).
 //
 // With Threads, the two halves are shuffled concurrently, each with its
 // own generator forked from r, and the compaction runs in parallel. The
@@ -28,15 +29,28 @@ import "github.com/adely-rya/oram/ct"
 // ランダムに半分の要素に印を付け、それを先頭に詰め、それぞれの半分を再帰的に
 // シャッフルする。入れ替える位置は len(xs) だけで決まり、乱数は各入れ替えを
 // 行うかどうかだけを決める。入れ替えの回数は O(n log² n) で、n 個の印の配列を
-// 1回確保する。
+// 1回確保する(渡すときは ShuffleWith)。
 //
 // Threads を付けると、2つの半分をそれぞれ r から Fork した生成器で並行に
 // シャッフルし、詰める処理も並列に行う。入れ替える位置の集合は逐次版と同じだが、
 // 同じ seed でも乱数による選択は逐次版と異なる。Fork は決まった順序で行うので、
 // seed を固定した並列の実行は再現できる。
 func Shuffle[T any, R ForkRand[R]](xs []T, swap CondSwap[T], r R, opts ...Option) {
+	ShuffleWith(xs, make([]ct.Bit, len(xs)), swap, r, opts...)
+}
+
+// ShuffleWith is Shuffle with the caller's scratch marks (len(marks) ==
+// len(xs)), for callers that shuffle many small arrays and want no
+// allocation per call. The contents of marks are overwritten.
+//
+// ShuffleWith は、印の作業領域 marks(len(marks) == len(xs))を呼ぶ側が渡す
+// Shuffle。小さな配列を何度もシャッフルし、呼ぶたびの確保を避けたいときに使う。
+// marks の中身は上書きする。
+func ShuffleWith[T any, R ForkRand[R]](xs []T, marks []ct.Bit, swap CondSwap[T], r R, opts ...Option) {
+	if len(marks) != len(xs) {
+		panic("obliv: ShuffleWith needs len(marks) == len(xs)")
+	}
 	c := newConfig(opts)
-	marks := make([]ct.Bit, len(xs))
 	if !c.parallel() {
 		shuffleRange(xs, marks, swap, r)
 		return

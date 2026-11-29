@@ -121,6 +121,9 @@ func (p Params) validate() error {
 	if uint64(p.Bins) >= 1<<62 {
 		return fmt.Errorf("twotier: %d bins is too many", p.Bins)
 	}
+	// slots has 2*nbM + n ≤ 4*nbM entries (Build checks n ≤ 2*nbM).
+	//
+	// slots は 2*nbM + n ≤ 4*nbM 個(Build が n ≤ 2*nbM を検査する)。
 	hi, lo := bits.Mul64(uint64(p.Bins), uint64(p.BinSize))
 	if hi != 0 || lo > math.MaxInt/4 {
 		return fmt.Errorf("twotier: %d bins of %d slots is too large", p.Bins, p.BinSize)
@@ -214,12 +217,19 @@ func newPRF(bins int) (prf, error) {
 //
 // 入力ブロックは [key 8 バイト | domain 8 バイト] で、AES のちょうど1ブロック。
 // これが依存するキーの 64 ビット制限は Item.Key を参照。
-func (p prf) binIndex(domain, key uint64) uint64 {
-	var in, out [16]byte
-	binary.LittleEndian.PutUint64(in[:8], key)
-	binary.LittleEndian.PutUint64(in[8:], domain)
-	p.block.Encrypt(out[:], in[:])
-	hi, _ := bits.Mul64(binary.LittleEndian.Uint64(out[:8]), p.bins)
+//
+// buf is the caller's scratch block. A local array would be moved to the
+// heap on every call (the compiler cannot see through the cipher.Block
+// interface), so callers keep one per goroutine and reuse it.
+//
+// buf は呼ぶ側の作業領域。関数の中の配列にすると、呼ぶたびにヒープに移される
+// (cipher.Block のインターフェースの先をコンパイラが見通せないため)ので、呼ぶ側が
+// ゴルーチンごとに1つ持って使い回す。
+func (p prf) binIndex(domain, key uint64, buf *[16]byte) uint64 {
+	binary.LittleEndian.PutUint64(buf[:8], key)
+	binary.LittleEndian.PutUint64(buf[8:], domain)
+	p.block.Encrypt(buf[:], buf[:])
+	hi, _ := bits.Mul64(binary.LittleEndian.Uint64(buf[:8]), p.bins)
 	return hi
 }
 
@@ -296,6 +306,7 @@ func newTable(p Params, n int, f prf) *Table {
 func (t *Table) build(items []Item, swap obliv.CondSwap[slot]) error {
 	n := len(items)
 	nbM := t.p.Bins * t.p.BinSize
+	buf := new([16]byte) // binIndex の作業領域
 
 	// Tier 1: the items, then BinSize fillers for every bin.
 	// 1段目: アイテムと、各 bin に BinSize 個のフィラー。
@@ -304,7 +315,7 @@ func (t *Table) build(items []Item, swap obliv.CondSwap[slot]) error {
 		s := &tier1[i]
 		s.item.Key, s.item.Real, s.item.Meta = items[i].Key, items[i].Real, items[i].Meta
 		copy(s.item.Value, items[i].Value)
-		s.binIndex = t.prf.binIndex(domainTier1, s.item.Key)
+		s.binIndex = t.prf.binIndex(domainTier1, s.item.Key, buf)
 	}
 	t.addFillers(tier1[n:])
 	t.place(tier1, swap)
@@ -320,7 +331,7 @@ func (t *Table) build(items []Item, swap obliv.CondSwap[slot]) error {
 	tier2 := t.slots[nbM:]
 	for i := range n {
 		s := &tier2[i]
-		s.binIndex = t.prf.binIndex(domainTier2, s.item.Key)
+		s.binIndex = t.prf.binIndex(domainTier2, s.item.Key, buf)
 	}
 	t.addFillers(tier2[n:])
 	t.place(tier2, swap)
@@ -384,11 +395,11 @@ func (t *Table) place(xs []slot, swap obliv.CondSwap[slot]) {
 // markKept sets marks[i] to 1 for the first binSize elements of each bin
 // of the bin-sorted xs and to 0 for the rest (the excess). Counting starts
 // at 1 on each bin's first element (Snoopy's C++ starts at 0 for every bin
-// but bin 0 and keeps binSize+1; see AGENTS.md).
+// but bin 0 and keeps binSize+1; see UPSTREAM_BUGS.md S1).
 //
 // markKept は bin の順に並んだ xs で、各 bin の先頭 binSize 個の marks を 1 に、
 // 残り(あふれ)を 0 にする。数え上げは各 bin の先頭を 1 個目とする(Snoopy の
-// C++ は bin 0 以外を 0 から数えていて binSize+1 個残す。AGENTS.md を参照)。
+// C++ は bin 0 以外を 0 から数えていて binSize+1 個残す。UPSTREAM_BUGS.md の S1)。
 func markKept(xs []slot, marks []ct.Bit, binSize int) {
 	prev := uint64(math.MaxUint64) // equal to no bin / どの bin とも違う値
 	var count uint64
@@ -435,8 +446,9 @@ func markKept(xs []slot, marks []ct.Bit, binSize int) {
 // 読んでも同じ議論が通る(こちらの判断で、論文はこの変形を論じていない)。
 // Snoopy 論文の記述どおりで、乱数も要らない。
 func (t *Table) Lookup(key uint64, visit func(slot *Item, match ct.Bit)) {
-	t.visitBin(0, t.prf.binIndex(domainTier1, key), key, visit)
-	t.visitBin(1, t.prf.binIndex(domainTier2, key), key, visit)
+	buf := new([16]byte)
+	t.visitBin(0, t.prf.binIndex(domainTier1, key, buf), key, visit)
+	t.visitBin(1, t.prf.binIndex(domainTier2, key, buf), key, visit)
 }
 
 func (t *Table) visitBin(tier int, binIndex, key uint64, visit func(*Item, ct.Bit)) {
@@ -491,8 +503,9 @@ func (t *Table) LookupAll(n int, key func(i int) uint64, visit func(i int, slot 
 	for tier, domain := range []uint64{domainTier1, domainTier2} {
 		forEachThread(threads, func(w int) {
 			lo, hi := w*n/threads, (w+1)*n/threads
+			buf := new([16]byte)
 			for i := lo; i < hi; i++ {
-				bins[i] = t.prf.binIndex(domain, keys[i])
+				bins[i] = t.prf.binIndex(domain, keys[i], buf)
 			}
 		})
 		forEachThread(threads, func(w int) {
