@@ -397,6 +397,7 @@ func TestLookupAllMatchesLookup(t *testing.T) {
 				keys[i] = uint64(1000 + i)
 			}
 			initial := make([][]uint64, len(keys))
+			scratch := make([]uint64, 2*len(keys)+5)
 			for i := range initial {
 				initial[i] = []uint64{r.Uint64(), r.Uint64()}
 			}
@@ -424,8 +425,16 @@ func TestLookupAllMatchesLookup(t *testing.T) {
 					s.Meta |= uint64(match) << 1
 					perKey[i] = append(perKey[i], visitRecord{i, int((uintptr(unsafe.Pointer(s)) - base) / size), match})
 				}
-				if all {
+				if all && threads%2 == 1 {
 					tb.LookupAll(len(keys), func(i int) uint64 { return keys[i] }, visit)
+				} else if all {
+					// LookupAllWith with a reused work area that is longer than
+					// needed and holds leftovers of an earlier call.
+					// 前の呼び出しの残りが入った、必要より長い作業領域を使い回す。
+					for j := range scratch {
+						scratch[j] = r.Uint64()
+					}
+					tb.LookupAllWith(scratch, len(keys), func(i int) uint64 { return keys[i] }, visit)
 				} else {
 					for i, k := range keys {
 						tb.Lookup(k, func(s *Item, match ct.Bit) { visit(i, s, match) })

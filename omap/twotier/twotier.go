@@ -494,9 +494,21 @@ func (t *Table) visitBin(tier int, binIndex, key uint64, visit func(*Item, ct.Bi
 // 以上のことを漏らさない。逐次版もちょうどその bin のメモリを読んでおり、安全性の
 // 議論(Lookup を参照)は読む bin が見えることを許しているからである。
 func (t *Table) LookupAll(n int, key func(i int) uint64, visit func(i int, slot *Item, match ct.Bit)) {
+	t.LookupAllWith(make([]uint64, 2*n), n, key, visit)
+}
+
+// LookupAllWith is LookupAll with a work area supplied by the caller, who
+// can then reuse it across tables instead of allocating 16 bytes per key on
+// every call. scratch must hold at least 2n words; its contents on entry
+// are ignored and on return are unspecified.
+//
+// LookupAllWith は、作業領域を呼ぶ側が渡す LookupAll。呼ぶ側は表をまたいで使い回せるので、
+// 呼ぶたびにキー1個あたり 16 バイトを確保せずに済む。scratch は 2n 語以上。入るときの中身は
+// 使わず、戻ったときの中身は決まっていない。
+func (t *Table) LookupAllWith(scratch []uint64, n int, key func(i int) uint64, visit func(i int, slot *Item, match ct.Bit)) {
 	threads := min(t.p.threads(), t.p.Bins)
-	keys := make([]uint64, n)
-	bins := make([]uint64, n)
+	keys := scratch[:n]
+	bins := scratch[n : 2*n]
 	for i := range keys {
 		keys[i] = key(i)
 	}
