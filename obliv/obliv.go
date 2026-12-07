@@ -39,9 +39,8 @@
 package obliv
 
 import (
-	"sync"
-
 	"github.com/adely-rya/oram/ct"
+	"github.com/adely-rya/oram/par"
 )
 
 // Less reports whether *a orders strictly before *b (1) or not (0). It is
@@ -194,12 +193,7 @@ func splitThreads(threads int) (left, right int) {
 //
 // both は f を現在のゴルーチンで、g を新しいゴルーチンで実行し、両方が終わって
 // から戻る。
-func both(f, g func()) {
-	var wg sync.WaitGroup
-	wg.Go(g)
-	f()
-	wg.Wait()
-}
+func both(f, g func()) { par.Both(f, g) }
 
 // forRange calls body(i) for every i in [lo, hi). When the range is long
 // enough it is cut into one contiguous chunk per thread. The iterations
@@ -216,14 +210,9 @@ func forRange(lo, hi, threads, minSpan int, body func(i int)) {
 		return
 	}
 	chunk := (n + threads - 1) / threads
-	var wg sync.WaitGroup
-	for start := lo; start < hi; start += chunk {
-		end := min(start+chunk, hi)
-		wg.Go(func() {
-			for i := start; i < end; i++ {
-				body(i)
-			}
-		})
-	}
-	wg.Wait()
+	par.Run((n+chunk-1)/chunk, func(c int) {
+		for i := lo + c*chunk; i < min(lo+(c+1)*chunk, hi); i++ {
+			body(i)
+		}
+	})
 }

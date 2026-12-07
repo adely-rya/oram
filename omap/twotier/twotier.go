@@ -39,10 +39,10 @@ import (
 	"fmt"
 	"math"
 	"math/bits"
-	"sync"
 
 	"github.com/adely-rya/oram/ct"
 	"github.com/adely-rya/oram/obliv"
+	"github.com/adely-rya/oram/par"
 )
 
 // ErrOverflow reports that some real item fit in neither tier. Chan et al.
@@ -533,14 +533,7 @@ func (t *Table) LookupAll(n int, key func(i int) uint64, visit func(i int, slot 
 //
 // forEachThread は f(0) .. f(threads-1) を別々のゴルーチンで(f(0) は今の
 // ゴルーチンで)実行し、すべて終わってから戻る。
-func forEachThread(threads int, f func(w int)) {
-	var wg sync.WaitGroup
-	for w := 1; w < threads; w++ {
-		wg.Go(func() { f(w) })
-	}
-	f(0)
-	wg.Wait()
-}
+func forEachThread(threads int, f func(w int)) { par.Run(threads, f) }
 
 // Extract copies the real items of both tiers to the front of dst, in no
 // particular order, and fills the rest of dst with Real = 0 and zero Key,
