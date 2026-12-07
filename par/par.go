@@ -37,6 +37,10 @@ func SetRoles(batch, rest []int) error {
 	if err != nil {
 		return err
 	}
+	// Go は既定で GOMAXPROCS をプロセスの CPU マスクに合わせて定期的に変える(Go 1.25 から)。
+	// プロセスを rest に縛るとそれが rest の数まで縮み、バッチが rest 個の P でしか動かなくなる
+	// (omvm で 20 → 2 になり、バッチが 3 倍遅くなった)。明示して自動の更新を止める。
+	runtime.GOMAXPROCS(len(batch) + len(rest))
 	if err := bindProcess(r); err != nil {
 		return err
 	}

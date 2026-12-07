@@ -65,10 +65,14 @@ func TestRoles(t *testing.T) {
 		t.Skip("needs linux and 2 CPUs")
 	}
 	all := allowedCPUs(t)
-	defer func() { current.Store(nil); _ = bindProcess(mustMask(t, all)) }()
+	defer func() { current.Store(nil); _ = bindProcess(mustMask(t, all)); runtime.SetDefaultGOMAXPROCS() }()
 	batch, rest := all[:1], all[1:]
 	if err := SetRoles(batch, rest); err != nil {
 		t.Fatal(err)
+	}
+	// 自動の更新で rest の数に縮まないこと(縮むとバッチが rest 個の P でしか動かない)。
+	if got := runtime.GOMAXPROCS(0); got != len(all) {
+		t.Fatalf("GOMAXPROCS %d after SetRoles, want %d", got, len(all))
 	}
 	checkRun(t)
 	var wrong atomic.Int32
