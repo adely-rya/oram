@@ -7,10 +7,6 @@ import (
 // File is a Store backed by a file of exactly n*size bytes, laid out like
 // Memory. Records are read and written with pread/pwrite (os.File.ReadAt
 // and WriteAt), which are safe to run concurrently.
-//
-// File は、ちょうど n*size バイトのファイルに置く Store で、並びは Memory と同じ。
-// レコードの読み書きには pread/pwrite(os.File の ReadAt と WriteAt)を使い、
-// これらは並行に実行しても安全である。
 type File struct {
 	f    *os.File
 	n    uint64
@@ -20,10 +16,6 @@ type File struct {
 // NewFile opens (creating if needed) the file at path as a store of n
 // records of recordSize bytes. A new file is all zeros; an existing file
 // keeps its contents and is resized to n*recordSize bytes.
-//
-// NewFile は path のファイルを(無ければ作って)開き、recordSize バイトの
-// レコード n 個の Store とする。新しいファイルはすべてゼロ。既存のファイルは
-// 中身を保ったまま n*recordSize バイトに大きさを合わせる。
 func NewFile(path string, n uint64, recordSize int) (*File, error) {
 	total, err := storeBytes(n, recordSize)
 	if err != nil {
@@ -48,8 +40,6 @@ func (f *File) ReadAt(i uint64, dst []byte) error {
 		return err
 	}
 	// os.File.ReadAt returns an error whenever it reads fewer bytes.
-	//
-	// os.File.ReadAt は読んだバイトが足りなければ必ずエラーを返す。
 	_, err := f.f.ReadAt(dst, int64(i)*int64(f.size))
 	return err
 }
@@ -63,6 +53,4 @@ func (f *File) WriteAt(i uint64, src []byte) error {
 }
 
 // Close closes the underlying file.
-//
-// Close は元のファイルを閉じる。
 func (f *File) Close() error { return f.f.Close() }

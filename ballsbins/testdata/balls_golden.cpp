@@ -1,7 +1,7 @@
-// SONIC の公開実装の analysis.hpp にある balls_and_bins を実行して、
-// balls_golden.txt を作る。Go の実装をこの値と照合する。
+// Runs balls_and_bins from analysis.hpp of the public SONIC implementation
+// to produce balls_golden.txt, which the Go implementation is checked against.
 //
-// ObliviousMigration ディレクトリで:
+// From the ObliviousMigration directory:
 //
 //   SRC=sonic-usenix26-artifacts-20260612-014841/sonic/src
 //   clang++ -std=c++20 -O1 -I $SRC/sonic_util/src -I $SRC/sonic_oram/src \
@@ -9,7 +9,7 @@
 //     oram-generic-core/ballsbins/testdata/balls_golden.cpp -o /tmp/balls
 //   /tmp/balls > oram-generic-core/ballsbins/testdata/balls_golden.txt
 //
-// 各行: "B 玉の数 箱の数 lambda 実数の値 整数に切り上げた値"
+// Each line: "B balls bins lambda real-value value-rounded-up-to-integer"
 #include <cstdio>
 #include "sonic/oram/zingoram/analysis.hpp"
 using namespace sn::oram::zingoram::analysis;
