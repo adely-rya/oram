@@ -24,13 +24,18 @@ trap 'rm -rf "$tmp"' EXIT
 go test -c -o "$tmp/test.bin" "$pkg"
 arch=$(go env GOARCH)
 
+# A condition on the mnemonic, the 4th field of a go tool objdump line
+# (file:line, address, bytes, mnemonic, operands). objdump prints Intel
+# names on amd64 (JE, JA, JB, JL, ...), not the Go assembler's (JEQ, JHI,
+# JCS, JLT, ...), and CBZW/CBNZW on arm64, so do not match a list of
+# Go-syntax names.
 case "$arch" in
 amd64)
-	# Go-syntax Jcc mnemonics. Plain JMP is unconditional and allowed.
-	cond='\b(JEQ|JNE|JCS|JCC|JLS|JHI|JLT|JGE|JLE|JGT|JMI|JPL|JOS|JOC|JPS|JPC)\b'
+	# Every J* but JMP, which is unconditional and allowed.
+	cond='$4 ~ /^J/ && $4 != "JMP"'
 	;;
 arm64)
-	cond='\b(BEQ|BNE|BCS|BHS|BCC|BLO|BMI|BPL|BVS|BVC|BHI|BLS|BGE|BLT|BGT|BLE|CBZ|CBNZ|TBZ|TBNZ)\b'
+	cond='$4 ~ /^(B(EQ|NE|CS|HS|CC|LO|MI|PL|VS|VC|HI|LS|GE|LT|GT|LE)|CBN?ZW?|TBN?Z)$/'
 	;;
 *)
 	echo "ctcheck: unsupported GOARCH=$arch" >&2
@@ -50,7 +55,7 @@ for fn in "$@"; do
 	# (compare SP, conditional branch to morestack). Leaf functions
 	# that need no stack have none; if one appears it is reported
 	# so that a human can confirm it targets runtime.morestack.
-	hits=$(grep -E "$cond" <<<"$dis" || true)
+	hits=$(awk "$cond" <<<"$dis")
 	if [[ -n "$hits" ]]; then
 		echo "BRANCH   $fn"
 		sed 's/^/    /' <<<"$hits"
