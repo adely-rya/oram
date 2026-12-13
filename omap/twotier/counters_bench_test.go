@@ -61,3 +61,46 @@ func BenchmarkCounterScan(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkCounterScanSplit compares the two ways Lookup divides its work
+// (keySplit) over the number of bins, with the default kernel: one scan of
+// 2^20 entries against tables of capacity/64 bins, 16-byte values.
+//
+//	GOEXPERIMENT=simd go test ./omap/twotier -run '^$' -bench CounterScanSplit -args -counterthreads 8
+func BenchmarkCounterScanSplit(b *testing.B) {
+	const n, vw = 1 << 20, 4
+	for _, capacity := range []int{64, 256, 1024, 4096, 16384} {
+		r := rand.New(rand.NewPCG(uint64(capacity), 7))
+		items := make([]Item, capacity)
+		values := make([]uint64, capacity*vw)
+		perm := r.Perm(n)
+		for i := range items {
+			items[i].Value = values[i*vw : (i+1)*vw]
+			items[i].Key, items[i].Real = uint64(perm[i]), 1
+		}
+		p := Params{Bins: capacity / 64, BinSize: 64, ValueWords: vw, Threads: *benchThreads}
+		tb, err := Build(items, p)
+		if err != nil {
+			b.Fatal(err)
+		}
+		entries := make([]uint64, 2*n)
+		for j := range n {
+			entries[2*j], entries[2*j+1] = uint64(j), r.Uint64N(1000)
+		}
+		c := CounterMatch{IndexWord: 0, CounterWord: 1, Matched: 2}
+		for _, split := range []bool{false, true} {
+			name := map[bool]string{false: "bins", true: "entries"}[split]
+			b.Run(fmt.Sprintf("%s/%s/bins=%d/t=%d", CounterScanKernel(), name, p.Bins, p.Threads), func(b *testing.B) {
+				old := keySplit
+				keySplit = func(int, int) bool { return split }
+				defer func() { keySplit = old }()
+				for b.Loop() {
+					s := tb.BeginCounterScan(c)
+					s.Lookup(entries, 0)
+					s.Finish()
+				}
+				b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/float64(n), "ns/key")
+			})
+		}
+	}
+}

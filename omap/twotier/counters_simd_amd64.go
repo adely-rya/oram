@@ -27,5 +27,11 @@ func matchBinAVX2(lanes []laneGroup, key, index, counter uint64) uint64 {
 	}
 	var f [4]uint64
 	found.StoreArray(&f)
+	// The caller runs AES-NI (SSE) next, for the next entry's bin; on Intel
+	// CPUs, SSE code after AVX code that left the upper halves of the Y
+	// registers dirty pays a transition penalty (measured: the scan split by
+	// entries, which alternates the two per entry, ran at less than half
+	// speed on an i9-14900K). AMD Zen does not need it; it costs a cycle.
+	archsimd.ClearAVXUpperBits()
 	return (f[0] | f[1] | f[2] | f[3]) & 1
 }

@@ -34,6 +34,24 @@ func withKernel(t testing.TB, avx2 bool) {
 	t.Cleanup(func() { useAVX2 = old })
 }
 
+// splitModes are the ways Lookup can divide its work: as keySplit decides
+// (by entries when there are more goroutines than bins), always by bins,
+// always by entries.
+var splitModes = []string{"auto", "bins", "entries"}
+
+// withSplit makes new CounterScans divide their work as mode says until the
+// test ends.
+func withSplit(t testing.TB, mode string) {
+	old := keySplit
+	switch mode {
+	case "bins":
+		keySplit = func(int, int) bool { return false }
+	case "entries":
+		keySplit = func(int, int) bool { return true }
+	}
+	t.Cleanup(func() { keySplit = old })
+}
+
 // referenceCounterScan is the specification of CounterScan.Lookup: LookupAll
 // with the visit function its doc comment gives (PMCHAIN's scan before
 // CounterScan existed).
@@ -221,22 +239,25 @@ func TestCounterScanMatchesLookupAll(t *testing.T) {
 
 		for _, avx2 := range counterKernels() {
 			withKernel(t, avx2)
-			for _, threads := range []int{1, 3, 4, 8} {
-				entries := slices.Clone(cc.entries)
-				for batch, items := range [][]Item{items1, items2} {
-					tb, err := cc.table(t, items, threads)
-					if err != nil {
-						t.Fatal(err)
+			for _, mode := range splitModes {
+				withSplit(t, mode)
+				for _, threads := range []int{1, 3, 4, 8} {
+					entries := slices.Clone(cc.entries)
+					for batch, items := range [][]Item{items1, items2} {
+						tb, err := cc.table(t, items, threads)
+						if err != nil {
+							t.Fatal(err)
+						}
+						counterScanInChunks(r, tb, entries, cc.base, cc.c)
+						if err := sameSlots(tb, want[batch]); err != nil {
+							t.Fatalf("seed %d %s split=%s threads=%d batch %d (M=%d, %d bins): %v", seed, kernelName(avx2), mode, threads, batch, cc.p.BinSize, cc.p.Bins, err)
+						}
 					}
-					counterScanInChunks(r, tb, entries, cc.base, cc.c)
-					if err := sameSlots(tb, want[batch]); err != nil {
-						t.Fatalf("seed %d %s threads=%d batch %d (M=%d, %d bins): %v", seed, kernelName(avx2), threads, batch, cc.p.BinSize, cc.p.Bins, err)
+					if !slices.Equal(entries, wantEntries) {
+						t.Fatalf("seed %d %s split=%s threads=%d: counters differ from the reference", seed, kernelName(avx2), mode, threads)
 					}
+					runs++
 				}
-				if !slices.Equal(entries, wantEntries) {
-					t.Fatalf("seed %d %s threads=%d: counters differ from the reference", seed, kernelName(avx2), threads)
-				}
-				runs++
 			}
 		}
 	}
@@ -278,31 +299,33 @@ func TestCounterScanTraceDependsOnlyOnKeys(t *testing.T) {
 			if avx2 {
 				kernel = matchBinAVX2
 			}
-			for _, threads := range []int{1, 4} {
-				trace := func(items []Item) [][]int {
-					tb, err := cc.table(t, items, threads)
-					if err != nil {
-						t.Fatal(err)
-					}
-					s := tb.BeginCounterScan(cc.c)
-					got := make([][]int, n) // got[j] is appended to by one goroutine at a time
-					s.lookup(slices.Clone(cc.entries), 0, func(lanes []laneGroup, key, index, counter uint64) uint64 {
-						if len(lanes) != g {
-							t.Errorf("kernel given %d lane groups, want %d", len(lanes), g)
+			for _, mode := range splitModes[1:] {
+				withSplit(t, mode)
+				for _, threads := range []int{1, 4} {
+					trace := func(items []Item) [][]int {
+						tb, err := cc.table(t, items, threads)
+						if err != nil {
+							t.Fatal(err)
 						}
-						off := (uintptrOf(&lanes[0]) - uintptrOf(&s.lanes[0])) / sizeofLaneGroup()
-						got[index] = append(got[index], int(off)/g)
-						return kernel(lanes, key, index, counter)
-					})
-					s.Finish()
-					return got
-				}
-				a, b := trace(itemsA), trace(itemsB)
-				if !slices.EqualFunc(a, want, slices.Equal) {
-					t.Fatalf("seed %d %s threads=%d: bins differ from LookupAll's", seed, kernelName(avx2), threads)
-				}
-				if !slices.EqualFunc(b, want, slices.Equal) {
-					t.Fatalf("seed %d %s threads=%d: bins depend on the requests", seed, kernelName(avx2), threads)
+						s := tb.BeginCounterScan(cc.c)
+						got := make([][]int, n) // got[j] is appended to by one goroutine at a time
+						s.lookup(slices.Clone(cc.entries), 0, func(lanes []laneGroup, key, index, counter uint64) uint64 {
+							if len(lanes) != g {
+								t.Errorf("kernel given %d lane groups, want %d", len(lanes), g)
+							}
+							got[index] = append(got[index], laneOffset(t, s, &lanes[0])/g)
+							return kernel(lanes, key, index, counter)
+						})
+						s.Finish()
+						return got
+					}
+					a, b := trace(itemsA), trace(itemsB)
+					if !slices.EqualFunc(a, want, slices.Equal) {
+						t.Fatalf("seed %d %s split=%s threads=%d: bins differ from LookupAll's", seed, kernelName(avx2), mode, threads)
+					}
+					if !slices.EqualFunc(b, want, slices.Equal) {
+						t.Fatalf("seed %d %s split=%s threads=%d: bins depend on the requests", seed, kernelName(avx2), mode, threads)
+					}
 				}
 			}
 		}
@@ -398,6 +421,19 @@ func newOutputs(n, valueWords int) []Item {
 		out[i].Value = make([]uint64, valueWords)
 	}
 	return out
+}
+
+// laneOffset returns the index of lane group p in the scan's table: in
+// lanes, or (when the work is split by entries) in one goroutine's copy.
+func laneOffset(t *testing.T, s *CounterScan, p *laneGroup) int {
+	for _, lanes := range append([][]laneGroup{s.lanes}, s.priv...) {
+		lo := uintptrOf(&lanes[0])
+		if a := uintptrOf(p); a >= lo && a < lo+uintptr(len(lanes))*sizeofLaneGroup() {
+			return int((a - lo) / sizeofLaneGroup())
+		}
+	}
+	t.Errorf("kernel given lanes outside the scan's tables")
+	return -1
 }
 
 func uintptrOf[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }

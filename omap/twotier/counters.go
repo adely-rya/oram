@@ -2,6 +2,7 @@ package twotier
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/adely-rya/oram/ct"
 )
@@ -28,8 +29,13 @@ type CounterMatch struct {
 type CounterScan struct {
 	t       *Table
 	c       CounterMatch
-	threads int
+	threads int  // goroutines that own bins: min(Threads, Bins)
 	avx2    bool // fixed at Begin
+	// split is set when the entries, not the bins, are divided among
+	// Params.Threads goroutines (see keySplit); goroutine w then works on
+	// its own copy priv[w] of lanes, merged into lanes by Finish.
+	split bool
+	priv  [][]laneGroup
 	// lanes is the table (both tiers) in groups of four slots. Bin b of
 	// tier tier is lanes[(tier*Bins+b)*G : (tier*Bins+b+1)*G] with G =
 	// ceil(BinSize/4); the last group of a bin is padded with non-real
@@ -46,6 +52,25 @@ const laneCount = 4
 type laneGroup struct {
 	key, real, index, counter, hit [laneCount]uint64
 }
+
+// keySplit decides, at BeginCounterScan, how Lookup divides its work among
+// Params.Threads goroutines.
+//
+// By bins (false), as LookupAll does: goroutine w owns a range of bins and
+// visits the entries whose bin is in it. At most Bins goroutines can work, so
+// a batch of at most BinSize requests (one bin) scans the whole position map
+// on one goroutine; and every goroutine reads every entry's bin to find its
+// own.
+//
+// By entries (true, the default): goroutine w takes a contiguous range of
+// entries and visits their bins in its own copy of the table; Finish merges
+// the copies. Every goroutine works whatever the number of bins, at the cost
+// of one copy of the table (Bins * 2 * BinSize * 40 bytes) per goroutine.
+// Measured on an i9-14900K (4 threads, 2^20 entries, AVX2): 16.9 against 62
+// ns/entry at 1 bin, 18.7 against 24.7 at 16 bins, 24.0 against 26.0 at 256.
+//
+// Tests replace it.
+var keySplit = func(bins, threads int) bool { return true }
 
 // useAVX2 selects the kernel of new CounterScans. It is set at start-up
 // (counters_simd_amd64.go); tests flip it to compare the two kernels.
@@ -79,6 +104,7 @@ func (t *Table) BeginCounterScan(c CounterMatch) *CounterScan {
 		threads: min(t.p.threads(), t.p.Bins),
 		avx2:    useAVX2,
 		lanes:   make([]laneGroup, 2*t.p.Bins*g),
+		split:   keySplit(t.p.Bins, t.p.threads()),
 	}
 	s.forEachOwnedBin(func(tb int) {
 		m := t.p.BinSize
@@ -92,6 +118,10 @@ func (t *Table) BeginCounterScan(c CounterMatch) *CounterScan {
 			lg.counter[l] = it.Value[c.CounterWord]
 		}
 	})
+	if s.split {
+		s.priv = make([][]laneGroup, t.p.threads())
+		forEachThread(len(s.priv), func(w int) { s.priv[w] = slices.Clone(s.lanes) })
+	}
 	return s
 }
 
@@ -141,6 +171,10 @@ func (s *CounterScan) lookup(entries []uint64, base uint64, kernel binKernel) {
 	if s.lanes == nil {
 		panic("twotier: Lookup on a finished CounterScan")
 	}
+	if s.split {
+		s.lookupSplit(entries, base, kernel)
+		return
+	}
 	t := s.t
 	n := len(entries) / 2
 	if cap(s.bins) < n {
@@ -177,6 +211,32 @@ func (s *CounterScan) lookup(entries []uint64, base uint64, kernel binKernel) {
 	}
 }
 
+// lookupSplit is lookup with the entries divided among the goroutines: each
+// takes a contiguous range of entries and, for each, visits its tier-1 bin
+// and then its tier-2 bin in its own copy of the table, the same bins in the
+// same order as lookup (and LookupAll). Which goroutine visits a bin depends
+// only on the entry's index. The entries' keys are distinct, so a slot
+// matches in at most one copy, and the counter of an entry is only touched
+// by the goroutine that has the entry.
+func (s *CounterScan) lookupSplit(entries []uint64, base uint64, kernel binKernel) {
+	t := s.t
+	n := len(entries) / 2
+	g := groupsPerBin(t.p.BinSize)
+	workers := len(s.priv)
+	forEachThread(workers, func(w int) {
+		lanes := s.priv[w]
+		buf := new([16]byte)
+		for j := w * n / workers; j < (w+1)*n/workers; j++ {
+			key, ctr := entries[2*j], entries[2*j+1]
+			for tier, domain := range [2]uint64{domainTier1, domainTier2} {
+				start := (tier*t.p.Bins + int(t.prf.binIndex(domain, key, buf))) * g
+				ctr += kernel(lanes[start:start+g], key, base+uint64(j), ctr)
+			}
+			entries[2*j+1] = ctr
+		}
+	})
+}
+
 // Finish writes the results back into the table's slots and closes the scan.
 func (s *CounterScan) Finish() {
 	t := s.t
@@ -185,6 +245,22 @@ func (s *CounterScan) Finish() {
 	}
 	g := groupsPerBin(t.p.BinSize)
 	s.forEachOwnedBin(func(tb int) {
+		if s.split {
+			// Take each lane from the copy whose hit mask is set (at most
+			// one), with masks: every copy is read whatever the data.
+			for i := tb * g; i < (tb+1)*g; i++ {
+				lg := &s.lanes[i]
+				for _, priv := range s.priv {
+					p := &priv[i]
+					for l := range laneCount {
+						m := p.hit[l]
+						lg.index[l] ^= (lg.index[l] ^ p.index[l]) & m
+						lg.counter[l] ^= (lg.counter[l] ^ p.counter[l]) & m
+						lg.hit[l] |= m
+					}
+				}
+			}
+		}
 		m := t.p.BinSize
 		for k := range m {
 			it := &t.slots[tb*m+k].item
@@ -195,7 +271,7 @@ func (s *CounterScan) Finish() {
 			it.Meta |= lg.hit[l] & s.c.Matched
 		}
 	})
-	s.lanes = nil
+	s.lanes, s.priv = nil, nil
 	t.counterScan = false
 }
 
