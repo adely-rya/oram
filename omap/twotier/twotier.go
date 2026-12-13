@@ -172,6 +172,9 @@ type Table struct {
 	prf   prf
 	slots []slot
 	marks []ct.Bit // scratch for Compact
+	// counterScan is set between BeginCounterScan and Finish, while the
+	// slots are out of date.
+	counterScan bool
 }
 
 // Build places items into a new table. Items are copied; the caller's
@@ -410,6 +413,9 @@ func forEachThread(threads int, f func(w int)) {
 // ValueWords long. The table must not be used after Extract (it reorders
 // the slots).
 func (t *Table) Extract(dst []Item) {
+	if t.counterScan {
+		panic("twotier: Extract during a CounterScan (call Finish first)")
+	}
 	if len(dst) != t.n {
 		panic(fmt.Sprintf("twotier: Extract into %d items, want %d", len(dst), t.n))
 	}
