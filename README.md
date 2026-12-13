@@ -28,7 +28,7 @@
 | `rng` | 高速な CSPRNG(ChaCha8。seed は `crypto/rand` から1回だけ取る)。 |
 | `tree` | バケットの完全二分木の番号の計算。パス、深さ、部分木、ブロックをパスに沿ってどこまで深く置けるかを、すべてビットシフトで求める。 |
 | `ballsbins` | 玉を箱に投げたときの1つの箱の数の上限(確率 2^-λ でしか超えない最小の容量)。固定容量のバッファの大きさを公開された個数だけで決めるのに使う(Snoopy の LB のパディング、SONIC の退避)。 |
-| `omap/twotier` | オブリビアスな2段のハッシュ表(Chan ら, ASIACRYPT 2017 §3)。Snoopy の subORAM と SONIC の PMCHAIN の位置マップが使う。 |
+| `omap/twotier` | オブリビアスな2段のハッシュ表(Chan ら, ASIACRYPT 2017 §3)。Snoopy の subORAM と SONIC の PMCHAIN の位置マップが使う。PMCHAIN の位置マップ走査には専用の `CounterScan` があり、`GOEXPERIMENT=simd` でビルドすると AVX2 のある CPU で AVX2 を使う(どちらを使うかは `CounterScanKernel()`)。 |
 
 依存は下向きだけです。
 
@@ -78,6 +78,7 @@ s, _ = core.Seal(core.NewMemory(n, key.SealedRecordSize(size)), key, domain)
 go test ./...
 go test -race ./...
 go vet ./...
+GOEXPERIMENT=simd go test ./omap/twotier   # AVX2 の走査カーネルも試す(AVX2 のある CPU で)
 ```
 
 定数時間の関数は、コンパイル後のコードでも検査します。計測するすべての
@@ -134,7 +135,7 @@ eviction rules.
 | `rng` | A fast CSPRNG (ChaCha8, seeded once from `crypto/rand`). |
 | `tree` | Index arithmetic of the complete binary bucket tree: paths, depths, subtrees and how deep a block can go along a path, all by bit shifts. |
 | `ballsbins` | Bound on the load of balls thrown into bins (the smallest capacity no bin exceeds except with probability 2^-λ). Sizes fixed-capacity buffers from public counts only (Snoopy's load-balancer padding, SONIC's eviction). |
-| `omap/twotier` | Oblivious two-tier hash table (Chan et al., ASIACRYPT 2017, §3), used by Snoopy's subORAM and SONIC's PMCHAIN position map. |
+| `omap/twotier` | Oblivious two-tier hash table (Chan et al., ASIACRYPT 2017, §3), used by Snoopy's subORAM and SONIC's PMCHAIN position map. PMCHAIN's position map scan has a dedicated `CounterScan`, which uses AVX2 on CPUs that have it when built with `GOEXPERIMENT=simd` (`CounterScanKernel()` says which). |
 
 Dependencies point downwards only:
 
@@ -188,6 +189,7 @@ not detected (semi-honest threat model).
 go test ./...
 go test -race ./...
 go vet ./...
+GOEXPERIMENT=simd go test ./omap/twotier   # also tests the AVX2 scan kernel (on a CPU with AVX2)
 ```
 
 Constant-time functions are also checked on the compiled code. Run this on
